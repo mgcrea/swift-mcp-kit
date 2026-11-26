@@ -218,8 +218,10 @@ BastionRow { BastionLink(server, displayName: "Pochette", writeTools: Tools.writ
 
 A server two levels into Settings is a server nobody finds. `MCPToolbarButton` puts it in the
 window's toolbar, with a light that means the same in every app: none while nothing listens,
-green while the server does, pulsing for a minute after a request, orange when a request was
-turned away for its token (a client set up before a Regenerate), red when the listener failed.
+green while the server does, pulsing once at each request, orange when a request was turned
+away for its token (a client set up before a Regenerate), red when the listener failed. The
+pulse is one beat per request rather than an effect left running: an animation inside an
+`NSToolbar` item has AppKit lay the whole toolbar out at every frame.
 Its popover holds the switch, the status, and a setup section the app supplies.
 
 There is no connection to call connected: each request stands alone over loopback HTTP. So the

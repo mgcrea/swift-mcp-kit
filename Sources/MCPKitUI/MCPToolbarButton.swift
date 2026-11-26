@@ -7,8 +7,8 @@
   ///
   /// In the kit because the server is otherwise two levels into Settings in every app, where
   /// nobody who does not already know it is there looks, and because the light means the same
-  /// in each: none while nothing listens, green while it does, pulsing for a minute after a
-  /// request, orange when a request was turned away for its token, red when it failed.
+  /// in each: none while nothing listens, green while it does, pulsing once at each request,
+  /// orange when a request was turned away for its token, red when it failed.
   ///
   /// What differs between apps comes in from outside: `setup` is the section drawn once the
   /// server listens (`MCPCopySetup` in a sandboxed app, its own client rows in one that may
@@ -97,7 +97,11 @@
         Image(systemName: "circle.fill")
           .font(.system(size: 7))
           .foregroundStyle(tint)
-          .symbolEffect(.pulse, isActive: status.isWorking)
+          // Once for each request served, never for as long as the status reads working: an
+          // effect still running inside an `NSToolbar` item has AppKit lay the whole toolbar out
+          // again at every frame, about a third of a core for a 7-point dot, and with an agent
+          // asking every minute or two it never stopped (Maquette, 2026-11-26).
+          .symbolEffect(.pulse, options: .nonRepeating, value: activity.lastServed)
           .offset(x: 3, y: 3)
       }
     }
