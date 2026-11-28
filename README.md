@@ -176,7 +176,11 @@ try client.unwire(server)
 The files belong to other applications, so every write holds the same rules:
 
 - **Nothing that is not ours moves.** JSON is merged by key; Codex's `config.toml` is spliced
-  line by line and never re-encoded, so its comments and prose survive byte for byte.
+  line by line and never re-encoded, so its comments and prose survive byte for byte. A shape
+  the splice could corrupt (`mcp_servers` defined at the top of the file, a server whose value
+  spans lines) is refused by line, and so is an update to our own block that would drop a key
+  somebody added to it and the scanner cannot read back (a float, a datetime, a multi-line
+  string).
 - **Ownership is our key *and* a loopback URL.** Every app on this package serves
   `http://127.0.0.1:<port>/mcp`, so a rule reading only the URL would let one app's Remove
   delete another's entry.

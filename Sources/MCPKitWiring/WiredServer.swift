@@ -118,6 +118,13 @@ extension WiringClient {
         into: loaded.root, rootKey: rootKey, entries: [server.key: entry(for: server)],
         owns: server.owns)
       let written = (root[rootKey] as? [String: Any])?[server.key] as? [String: Any] ?? [:]
+      // Only our own block carries keys over; a forced write replaces somebody else's whole.
+      if let document = loaded.document,
+        let existing = loaded.servers[server.key] as? [String: Any],
+        server.owns(key: server.key, entry: existing)
+      {
+        try WiringTOML.checkCarriable(document, name: server.key, entry: written)
+      }
       return try save(
         loaded, root: root, upserting: [server.key: written], backupSuffix: server.backupSuffix)
     }

@@ -34,6 +34,10 @@ public enum WiringTOML {
     var ranges: [Range<Int>]
     /// Best effort. Empty is a legitimate answer — see the invariant above.
     public internal(set) var value: [String: Any]
+    /// Dotted paths of the keys the value parser could not type — a float, a datetime, a
+    /// multi-line string or array — and so left out of `value`. Re-rendering the block would
+    /// drop them, which is why `checkCarriable` refuses a block that has any it would keep.
+    public internal(set) var unreadable: [String] = []
 
     /// `enabled = false`, which Codex honours and no JSON client has.
     public var isDisabled: Bool { (value["enabled"] as? Bool) == false }
@@ -102,14 +106,16 @@ public enum WiringTOML {
 
     // Which table the assignments on this line belong to.
     enum Context {
-      /// Nothing we care about, or before the first header.
+      /// Before the first header, where a key belongs to the root table.
+      case root
+      /// A table that is not ours.
       case other
       /// A bare `[mcp_servers]`, under which every key IS a server.
       case parent
       /// `[mcp_servers.<name>]` and its subtables; `path` is what comes after the name.
       case server(name: String, path: [String])
     }
-    var context = Context.other
+    var context = Context.root
 
     var openName: String?
     var openStart = 0
@@ -166,20 +172,45 @@ public enum WiringTOML {
       case .assignment(let key, let value):
         lastContent = index
         switch context {
+        case .root:
+          // `mcp_servers = { … }` or `mcp_servers.foo.command = …` up here defines the same
+          // table where no header names it, so the cases below never see its servers. A write
+          // would then append a `[mcp_servers.<name>]`: after an inline table that redefines
+          // it — invalid TOML, and Codex reads none of the file — and after dotted keys it
+          // names a server the scanner never did, which breaks the invariant.
+          if key.first == rootKey {
+            throw ScanError.unsupportedShape(
+              line: index, why: "\(rootKey) defined at the top of the file")
+          }
         case .other:
           continue
         case .parent:
           guard key.count == 1 else {
             throw ScanError.unsupportedShape(line: index, why: "a dotted key under [\(rootKey)]")
           }
+          // A server here spans this one line, which is only true if its value ends on it. An
+          // array inside an inline table may span lines, and a one-line span would put a write
+          // inside it and leave its tail behind on a removal.
+          guard state.isClean else {
+            throw ScanError.unsupportedShape(
+              line: index, why: "a server under [\(rootKey)] whose value spans lines")
+          }
           let name = key[0]
           var table = tables[name] ?? Table(name: name, ranges: [], value: [:])
           table.ranges.append(index..<(index + 1))
-          if let value = value as? [String: Any] { table.value = value }
+          if let value = value as? [String: Any] {
+            table.value = value
+          } else {
+            table.unreadable.append(name)
+          }
           tables[name] = table
         case .server(let name, let path):
           var table = tables[name] ?? Table(name: name, ranges: [], value: [:])
-          if let value { set(&table.value, path: path + key, to: value) }
+          if let value {
+            set(&table.value, path: path + key, to: value)
+          } else {
+            table.unreadable.append((path + key).joined(separator: "."))
+          }
           tables[name] = table
         }
       }
@@ -222,26 +253,53 @@ public enum WiringTOML {
     return bare ? name : quoted(name)
   }
 
+  /// By scalar, not by `Character`: `"\r\n"` is one grapheme, so a switch over Characters
+  /// matched neither case and wrote a raw line break into a basic string, which is invalid
+  /// TOML. DEL is a control character TOML requires escaped as well.
   private static func quoted(_ value: String) -> String {
     var out = "\""
-    for character in value {
-      switch character {
+    for scalar in value.unicodeScalars {
+      switch scalar {
       case "\\": out += "\\\\"
       case "\"": out += "\\\""
       case "\n": out += "\\n"
       case "\r": out += "\\r"
       case "\t": out += "\\t"
       default:
-        if let scalar = character.unicodeScalars.first, character.unicodeScalars.count == 1,
-          scalar.value < 0x20
-        {
+        if scalar.value < 0x20 || scalar.value == 0x7F {
           out += String(format: "\\u%04X", scalar.value)
         } else {
-          out.append(character)
+          out.unicodeScalars.append(scalar)
         }
       }
     }
     return out + "\""
+  }
+
+  /// Refuses a rewrite of one of our blocks that would lose something the user put in it.
+  ///
+  /// Our block is re-rendered rather than edited in place, so what it carries over has to be
+  /// something the scanner read and `render` can spell. A key it could not type is refused by
+  /// line rather than silently dropped — unless `entry` sets it, in which case it is being
+  /// replaced anyway. Only for a block whose keys are carried: one replaced whole, as a forced
+  /// write over somebody else's is, loses nothing it meant to keep.
+  public static func checkCarriable(
+    _ document: Document, name: String, entry: [String: Any]
+  ) throws {
+    guard let table = document.tables[name] else { return }
+    let line = table.ranges.first?.lowerBound ?? 0
+    let lost = table.unreadable.filter { entry[String($0.prefix { $0 != "." })] == nil }
+    if !lost.isEmpty {
+      throw ScanError.unsupportedShape(
+        line: line,
+        why: "[\(rootKey).\(key(name))] sets \(lost.joined(separator: ", ")), which cannot be "
+          + "read back, so rewriting the block would drop it")
+    }
+    if let unspellable = entry.keys.sorted().first(where: { literal(entry[$0]!) == nil }) {
+      throw ScanError.unsupportedShape(
+        line: line,
+        why: "[\(rootKey).\(key(name))] sets \(unspellable) to a value that cannot be written back")
+    }
   }
 
   private static func literal(_ value: Any) -> String? {
