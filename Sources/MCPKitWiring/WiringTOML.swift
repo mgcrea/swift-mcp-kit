@@ -278,11 +278,18 @@ public enum WiringTOML {
 
   /// Refuses a rewrite of one of our blocks that would lose something the user put in it.
   ///
-  /// Our block is re-rendered rather than edited in place, so what it carries over has to be
-  /// something the scanner read and `render` can spell. A key it could not type is refused by
-  /// line rather than silently dropped — unless `entry` sets it or it is one of
-  /// `WiringMerge.ownedKeys`, in which case it is being replaced anyway. Only for a block whose keys are carried: one replaced whole, as a forced
-  /// write over somebody else's is, loses nothing it meant to keep.
+  /// Our block is re-rendered rather than edited in place: the keys it carries over are the
+  /// ones the scanner read, less `WiringMerge.ownedKeys`, with `entry` laid over them, as
+  /// `WiringMerge.mergedServers` does. A key the scanner could not type is refused by line
+  /// rather than silently dropped, unless `entry` itself sets its top-level key or it is one of
+  /// `WiringMerge.ownedKeys`, in which case it is being replaced anyway.
+  ///
+  /// `entry` is the caller's new entry, never the merged one. A merged entry holds the user's
+  /// readable keys too, so `tools.get_shop = "keep"` would put `tools` in it and wave through
+  /// the `tools.timeout = 1.5` beside it, which the re-render then drops.
+  ///
+  /// Only for a block whose keys are carried: one replaced whole, as a forced write over
+  /// somebody else's is, loses nothing it meant to keep.
   public static func checkCarriable(
     _ document: Document, name: String, entry: [String: Any]
   ) throws {
@@ -298,7 +305,9 @@ public enum WiringTOML {
         why: "[\(rootKey).\(key(name))] sets \(lost.joined(separator: ", ")), which cannot be "
           + "read back, so rewriting the block would drop it")
     }
-    if let unspellable = entry.keys.sorted().first(where: { literal(entry[$0]!) == nil }) {
+    let merged = table.value.filter { !WiringMerge.ownedKeys.contains($0.key) }
+      .merging(entry) { _, new in new }
+    if let unspellable = merged.keys.sorted().first(where: { literal(merged[$0]!) == nil }) {
       throw ScanError.unsupportedShape(
         line: line,
         why: "[\(rootKey).\(key(name))] sets \(unspellable) to a value that cannot be written back")

@@ -120,6 +120,10 @@ struct WiringTOMLTests {
       "started = 1979-05-27T07:32:00Z",
       "note = \"\"\"\nspans\nlines\n\"\"\"",
       "disabled_tools = [\n  \"a\",\n  \"b\",\n]",
+      // A readable sibling under the same parent once hid these: the parent was in the merged
+      // entry, so the float beside it was dropped rather than refused.
+      "tools.get_shop = \"keep\"\ntools.timeout = 1.5",
+      "[mcp_servers.armada.tools.get_shop]\napproval = \"never\"\nweight = 2.5",
     ])
   func refusesUnreadableCarriedKeys(_ extra: String) throws {
     let client = codex(in: try scratchDirectory())

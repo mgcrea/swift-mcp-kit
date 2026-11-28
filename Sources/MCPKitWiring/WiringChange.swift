@@ -158,7 +158,9 @@ extension WiringClient {
           if let document = loaded.document, let existing = before[key] as? [String: Any],
             change.owns(key, existing)
           {
-            try WiringTOML.checkCarriable(document, name: key, entry: entry)
+            // The new entry, not `entry`: the merged one holds the user's readable keys too.
+            try WiringTOML.checkCarriable(
+              document, name: key, entry: change.upserting[key] ?? [:])
           }
         }
         root = Self.root(root, replacing: after, in: change.scope, rootKey: rootKey)
