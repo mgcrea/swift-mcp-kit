@@ -81,15 +81,31 @@ public enum WiringFile {
     return .present(size: size, modified: modified)
   }
 
+  /// What a write does about file modes.
+  public enum Protection: Equatable, Sendable {
+    /// The file holds a secret, a bearer token: it is never readable by anyone else at any
+    /// moment of the write. The temp file is 0600 from its creation, the live file is made 0600
+    /// before the swap (which hands the new file the old one's mode), and the backup and the
+    /// result are 0600.
+    case secret
+    /// The file holds no secret, a `.mcp.json` meant to be committed say: every mode is left
+    /// as it was, and a file created fresh gets `newFileMode` when one is given.
+    case plain(newFileMode: Int?)
+  }
+
+  /// Called just before the swap with the file about to be replaced. For tests, which read its
+  /// mode at that moment; nil otherwise.
+  nonisolated(unsafe) static var beforeSwap: ((URL) -> Void)?
+
   /// Backup, temp file beside the target, swap. Returns the backup's URL when one was made.
   ///
   /// `expecting` narrows a race rather than closing it: a process holding its own copy of the
   /// file — Claude Code for the length of a session, the ChatGPT app on launch — still wins by
   /// writing after this. Nothing short of a lock neither side takes would change that.
   ///
-  /// The file ends at 0600, and so does its backup. Every entry this package writes carries a
-  /// bearer token, and a copy inherits the mode of what it copied: a backup of a world-readable
-  /// config would otherwise keep the previous token readable, somewhere nobody thinks to look.
+  /// Modes follow `protection`. `.secret`, the default, is right for every entry this package
+  /// builds, which carries a bearer token: the file and its backup end at 0600 and neither is
+  /// readable by anyone else at any moment. `.plain` is for a file that holds no secret.
   ///
   /// A config that is a symlink — into a dotfiles repository, most often — is written through:
   /// stamped, swapped and chmodded at the file it points at, and the link left as it was.
@@ -99,54 +115,115 @@ public enum WiringFile {
   /// a bearer token is one `git add .` from being published.
   @discardableResult
   public static func write(
-    _ data: Data, to url: URL, backupSuffix: String, expecting: Stamp? = nil
+    _ data: Data, to url: URL, backupSuffix: String, expecting: Stamp? = nil,
+    protection: Protection = .secret
   ) throws -> URL? {
     let fm = FileManager.default
     let configured = url
     let url = url.resolvingSymlinksInPath()
+    let secret = protection == .secret
 
     // Before the backup: a write that is not going to happen must not leave one behind.
     if let expecting, stamp(of: url) != expecting {
       throw WriteError.changedUnderneath(configured)
     }
-    // Neither must a write that changes nothing — a new backup, a new mtime, and a client
-    // told to reload, for no reason.
+    // Neither must a write that changes nothing: a new backup, a new mtime, and a client told
+    // to reload, for no reason.
     if let current = try? Data(contentsOf: url), current == data { return nil }
 
     var backup: URL?
-    if fm.fileExists(atPath: url.path) {
+    let existed = fm.fileExists(atPath: url.path)
+    if existed {
       let copy = configured.appendingPathExtension(backupSuffix)
       try? fm.removeItem(at: copy)
       try fm.copyItem(at: url, to: copy)
-      try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: copy.path)
+      // A copy keeps the mode of what it copied, so a world-readable config left a sibling
+      // holding the previous token at that mode, where nobody thinks to look.
+      if secret { try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: copy.path) }
       backup = copy
     } else {
       try fm.createDirectory(
         at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     }
 
-    let temp = url.deletingLastPathComponent()
-      .appendingPathComponent(".mcpkit-\(UUID().uuidString).tmp")
-    try data.write(to: temp, options: .atomic)
+    // Write beside the target, then swap: a config half-written because the machine slept is
+    // worse than one not written at all.
+    let temp = try temporaryFile(holding: data, beside: url, secret: secret)
     do {
+      // `replaceItemAt` gives the new file the ORIGINAL's mode: a 0644 config would hold the
+      // token at 0644 from the swap until a chmod after it, and keep it there if that chmod
+      // failed. So the live file is made 0600 first, failing closed before anything is
+      // swapped; the chmod after the swap stays as a backstop.
+      if secret, existed {
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+      }
+      beforeSwap?(url)
       _ = try fm.replaceItemAt(url, withItemAt: temp)
     } catch {
       // `replaceItemAt` consumes the temp on success only.
       try? fm.removeItem(at: temp)
       throw error
     }
-    try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    switch protection {
+    case .secret:
+      try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    case .plain(let newFileMode?) where !existed:
+      try? fm.setAttributes([.posixPermissions: newFileMode], ofItemAtPath: url.path)
+    case .plain:
+      break
+    }
     return backup
+  }
+
+  /// `data` in a new file beside `url`, for the swap. A secret's is created 0600 with
+  /// `O_EXCL`, so it is never readable by anyone else, not even between its creation and a
+  /// chmod; a umask can only take bits away, so the mode is set exactly afterwards too.
+  static func temporaryFile(holding data: Data, beside url: URL, secret: Bool) throws -> URL {
+    let temp = url.deletingLastPathComponent()
+      .appendingPathComponent(".mcpkit-\(UUID().uuidString).tmp")
+    guard secret else {
+      try data.write(to: temp, options: .atomic)
+      return temp
+    }
+    let fd = open(temp.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+    guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    func fail(_ code: Int32) -> Error {
+      close(fd)
+      unlink(temp.path)
+      return POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+    }
+    guard fchmod(fd, 0o600) == 0 else { throw fail(errno) }
+    let bytes = [UInt8](data)
+    var offset = 0
+    while offset < bytes.count {
+      let written = bytes.withUnsafeBufferPointer {
+        Foundation.write(fd, $0.baseAddress! + offset, bytes.count - offset)
+      }
+      if written < 0 {
+        if errno == EINTR { continue }
+        throw fail(errno)
+      }
+      // No progress on a non-empty write is a failure, not a reason to spin.
+      if written == 0 { throw fail(EIO) }
+      offset += written
+    }
+    guard close(fd) == 0 else {
+      let code = errno
+      unlink(temp.path)
+      throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+    }
+    return temp
   }
 
   /// The JSON half: serialise, then write the bytes.
   @discardableResult
   public static func write(
-    json root: [String: Any], to url: URL, backupSuffix: String, expecting: Stamp? = nil
+    json root: [String: Any], to url: URL, backupSuffix: String, expecting: Stamp? = nil,
+    protection: Protection = .secret
   ) throws -> URL? {
     try write(
       JSONSerialization.data(
         withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
-      to: url, backupSuffix: backupSuffix, expecting: expecting)
+      to: url, backupSuffix: backupSuffix, expecting: expecting, protection: protection)
   }
 }

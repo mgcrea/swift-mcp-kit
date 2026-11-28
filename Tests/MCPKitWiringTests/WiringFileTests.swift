@@ -182,3 +182,74 @@ private func writeSoon(_ data: Data, to url: URL) {
   thread.qualityOfService = .userInitiated
   thread.start()
 }
+
+/// How a write treats modes: a file holding a secret is never readable by anyone else at any
+/// moment of the write, and a file that holds none keeps the mode it had. Ported from
+/// Cupertino's writer, which had both before the kit did.
+@Suite("WiringFile protection", .serialized)
+struct WiringFileProtectionTests {
+
+  @Test("A secret's temp file is 0600 from its creation, whatever the umask")
+  func secretTempIsPrivate() throws {
+    let target = try scratchDirectory().appending(path: "config.json")
+    let previous = umask(0o022)
+    defer { umask(previous) }
+    let temp = try WiringFile.temporaryFile(
+      holding: Data("token".utf8), beside: target, secret: true)
+    defer { try? FileManager.default.removeItem(at: temp) }
+    #expect(try permissions(temp) == 0o600)
+    #expect(try Data(contentsOf: temp) == Data("token".utf8))
+  }
+
+  @Test("A secret written over a 0644 file is 0600 before the swap, and after it")
+  func secretIsPrivateAtTheSwap() throws {
+    let url = try scratchDirectory().appending(path: "cursor.json")
+    try Data("{}".utf8).write(to: url)
+    try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+
+    var atSwap: Int?
+    WiringFile.beforeSwap = {
+      if $0 == url.resolvingSymlinksInPath() { atSwap = try? permissions($0) }
+    }
+    defer { WiringFile.beforeSwap = nil }
+    let backup = try WiringFile.write(
+      Data(#"{"token":"t"}"#.utf8), to: url, backupSuffix: "test-backup")
+    #expect(atSwap == 0o600)
+    #expect(try permissions(url) == 0o600)
+    #expect(try backup.map(permissions) == 0o600)
+  }
+
+  @Test("A plain file keeps its mode, and its backup too")
+  func plainKeepsItsMode() throws {
+    let url = try scratchDirectory().appending(path: ".mcp.json")
+    try Data("{}".utf8).write(to: url)
+    try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+
+    var atSwap: Int?
+    WiringFile.beforeSwap = {
+      if $0 == url.resolvingSymlinksInPath() { atSwap = try? permissions($0) }
+    }
+    defer { WiringFile.beforeSwap = nil }
+    let backup = try WiringFile.write(
+      Data(#"{"a":1}"#.utf8), to: url, backupSuffix: "test-backup",
+      protection: .plain(newFileMode: 0o600))
+    #expect(atSwap == 0o644)
+    #expect(try permissions(url) == 0o644)
+    #expect(try backup.map(permissions) == 0o644)
+  }
+
+  @Test("A plain file created fresh gets the mode it is given, and only then")
+  func plainNewFileMode() throws {
+    let directory = try scratchDirectory()
+    let fresh = directory.appending(path: "fresh.json")
+    try WiringFile.write(
+      Data("{}".utf8), to: fresh, backupSuffix: "test-backup",
+      protection: .plain(newFileMode: 0o600))
+    #expect(try permissions(fresh) == 0o600)
+
+    let unset = directory.appending(path: "unset.json")
+    try WiringFile.write(
+      Data("{}".utf8), to: unset, backupSuffix: "test-backup", protection: .plain(newFileMode: nil))
+    #expect(try permissions(unset) != 0o600)
+  }
+}
