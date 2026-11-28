@@ -76,7 +76,8 @@ public enum WiringMerge {
   }
 
   /// Every key an entry of ours is built from, across the shapes `WiringClient.entry(for:)`
-  /// writes: `type`/`url`/`headers`, `url`/`http_headers`, and `command`/`args`/`env`.
+  /// writes: `type`/`url`/`headers`, `url`/`http_headers` (Codex) or `url`/`headers` (Grok Build),
+  /// and `command`/`args`/`env`.
   ///
   /// Dropped from an entry of ours before the new one is laid over it, so switching transport
   /// leaves no key of the old shape behind: a `url` beside a `command` is an entry no client

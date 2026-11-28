@@ -46,13 +46,13 @@ struct WiringChangeTests {
 
   // MARK: - The catalog
 
-  @Test("The catalog holds the eight clients, three of them reached by command only")
+  @Test("The catalog holds the nine clients, three of them reached by command only")
   func catalog() {
     let catalog = WiringClient.catalog(home: home)
     #expect(
       catalog.map(\.id) == [
         "claude-code", "claude-desktop", "cursor", "lm-studio", "windsurf", "vscode", "codex",
-        "antigravity",
+        "antigravity", "grok",
       ])
     #expect(
       Set(catalog.filter { !$0.acceptsHTTP }.map(\.id))
@@ -63,6 +63,10 @@ struct WiringChangeTests {
         == "/Users/someone/Library/Application Support/Claude/claude_desktop_config.json")
     #expect(catalog[7].configURL.path == "/Users/someone/.gemini/config/mcp_config.json")
     #expect(catalog[7].bundleID == nil)
+    #expect(catalog[8].configURL.path == "/Users/someone/.grok/config.toml")
+    #expect(catalog[8].rootKey == "mcp_servers")
+    #expect(catalog[8].tomlHeadersKey == "headers")
+    #expect(catalog.first { $0.id == "codex" }?.tomlHeadersKey == "http_headers")
   }
 
   @Test("Antigravity is installed by its CLI, never by a ~/.gemini that Gemini CLI shares")

@@ -57,16 +57,17 @@ extension WiringClient {
 
   /// The entry this client is given for `reach`, in the dialect its file speaks.
   ///
-  /// Codex has no `type` — a `url` is what makes an entry streamable HTTP there — and its
-  /// headers key takes a literal, which is what makes wiring it possible at all. A command is
-  /// spelled with the same three keys in every file.
+  /// Codex and Grok Build have no `type` — a `url` is what makes an entry streamable HTTP
+  /// there — and their headers key takes a literal, which is what makes wiring them possible at
+  /// all. That key is the client's own (`tomlHeadersKey`). A command is spelled with the same
+  /// three keys in every file.
   public func entry(for reach: WiringReach) -> [String: Any] {
     switch reach {
     case .http(let url, let token):
       let headers = ["Authorization": "Bearer \(token)"]
       switch format {
       case .json: return ["type": "http", "url": url, "headers": headers]
-      case .toml: return ["url": url, "http_headers": headers]
+      case .toml: return ["url": url, tomlHeadersKey: headers]
       }
     case .command(let path, let args, let env):
       var entry: [String: Any] = ["command": path, "args": args]

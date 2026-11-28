@@ -237,7 +237,7 @@ public enum WiringTOML {
   /// thing it sees is a shape the caller chose.
   static func render(name: String, entry: [String: Any], newline: String) -> String {
     var out = "[\(rootKey).\(key(name))]" + newline
-    let preferred = ["url", "command", "args", "env", "http_headers"]
+    let preferred = ["url", "command", "args", "env", "headers", "http_headers"]
     let rest = entry.keys.filter { !preferred.contains($0) }.sorted()
     for name in preferred + rest {
       guard let value = entry[name], let literal = literal(value) else { continue }

@@ -63,7 +63,7 @@ gained a network dependency. Same reasoning that produced
 | `MCPKit` | The protocol. Foundation only — no sockets, no SwiftUI. Every specification rule is a pure function over a frame, which is what lets the suite run offline on any platform. |
 | `MCPKitLoopback` | The listener: a POSIX socket on `127.0.0.1`, a hand-written HTTP/1.1 parser, the `Host`/`Origin`/bearer checks, and the Keychain token. |
 | `MCPKitUI` | The settings panel every consuming app otherwise builds again, a row per MCP client with Configure and Remove, `BastionRow`, and a toolbar button with a status light. |
-| `MCPKitWiring` | Writing the server into the MCP clients installed on this Mac (the eight in `WiringClient.catalog`, over HTTP or a stdio bridge) so nobody pastes a token into a config by hand. |
+| `MCPKitWiring` | Writing the server into the MCP clients installed on this Mac (the nine in `WiringClient.catalog`, over HTTP or a stdio bridge) so nobody pastes a token into a config by hand. |
 
 ## Security
 
@@ -175,7 +175,7 @@ try client.unwire(server)
 
 The files belong to other applications, so every write holds the same rules:
 
-- **Nothing that is not ours moves.** JSON is merged by key; Codex's `config.toml` is spliced
+- **Nothing that is not ours moves.** JSON is merged by key; a `config.toml` (Codex's, Grok's) is spliced
   line by line and never re-encoded, so its comments and prose survive byte for byte. A shape
   the splice could corrupt (`mcp_servers` defined at the top of the file, a server whose value
   spans lines) is refused by line, and so is an update to our own block that would drop a key
@@ -188,8 +188,10 @@ The files belong to other applications, so every write holds the same rules:
 - **Every write is backed up, atomic, 0600,** refused if the file changed since it was read,
   and skipped entirely when it would change nothing.
 
-`WiringClient.catalog(home:)` holds the eight clients: Claude Code, Claude Desktop, Cursor,
-LM Studio, Windsurf, VS Code, ChatGPT & Codex and Antigravity CLI. Three of them, Claude Desktop,
+`WiringClient.catalog(home:)` holds the nine clients: Claude Code, Claude Desktop, Cursor,
+LM Studio, Windsurf, VS Code, ChatGPT & Codex, Antigravity CLI and Grok Build. Codex and Grok
+Build share `[mcp_servers.<name>]` but not its headers key (`http_headers` and `headers`), which
+each client carries as `tomlHeadersKey`. Three of them, Claude Desktop,
 LM Studio and Windsurf, take a `command` only (`acceptsHTTP` is false), so an app with no stdio
 bridge lists `catalog(home:).filter(\.acceptsHTTP)`. A Claude Code row per `CLAUDE_CONFIG_DIR`
 folder is `claudeCode(configURL:…)` with `claudeCodeConfigURL(directory:home:)`, which knows the

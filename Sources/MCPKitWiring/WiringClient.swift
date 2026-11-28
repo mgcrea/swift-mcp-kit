@@ -14,7 +14,7 @@ import Foundation
 ///
 /// An app that serves loopback HTTP and has no stdio bridge, which is every app on
 /// `MCPKitLoopback` alone, lists `catalog(home:).filter(\.acceptsHTTP)`. Bastion and Cupertino
-/// ship a bridge and reach all eight.
+/// ship a bridge and reach all nine.
 public struct WiringClient: Identifiable, Hashable, Sendable {
 
   /// What the file is written in.
@@ -43,11 +43,16 @@ public struct WiringClient: Identifiable, Hashable, Sendable {
   /// Whether the file also holds per-folder blocks, `projects["<folder>"].mcpServers`, which
   /// `WiringScope.claudeProject` writes. Claude Code's alone.
   public let holdsClaudeProjects: Bool
+  /// The key a TOML file's HTTP entry carries its headers under. Two clients share
+  /// `[mcp_servers.<name>]` and disagree here: Codex reads `http_headers`, Grok Build reads
+  /// `headers` and ignores `http_headers` with a warning, which would leave it reaching the
+  /// server with no token. Unused by a JSON file, whose key is always `headers`.
+  public let tomlHeadersKey: String
 
   public init(
     id: String, displayName: String, configURL: URL, format: Format, bundleID: String? = nil,
     evidence: [URL] = [], symbol: String, note: String? = nil, acceptsHTTP: Bool = true,
-    holdsClaudeProjects: Bool = false
+    holdsClaudeProjects: Bool = false, tomlHeadersKey: String = "http_headers"
   ) {
     self.id = id
     self.displayName = displayName
@@ -59,6 +64,7 @@ public struct WiringClient: Identifiable, Hashable, Sendable {
     self.note = note
     self.acceptsHTTP = acceptsHTTP
     self.holdsClaudeProjects = holdsClaudeProjects
+    self.tomlHeadersKey = tomlHeadersKey
   }
 
   public var rootKey: String {
@@ -102,7 +108,7 @@ extension WiringClient {
         ]),
       .claudeDesktop(home: home), .cursor(home: home), .lmStudio(home: home),
       .windsurf(home: home), .visualStudioCode(home: home), .codex(home: home),
-      .antigravity(home: home),
+      .antigravity(home: home), .grok(home: home),
     ]
   }
 
@@ -246,5 +252,35 @@ extension WiringClient {
         home.appending(path: ".gemini/antigravity-cli"), home.appending(path: ".local/bin/agy"),
       ] + systemExecutables,
       symbol: "terminal")
+  }
+
+  /// Grok Build (`grok`).
+  ///
+  /// The same `[mcp_servers.<name>]` table as Codex, but headers under `headers`: grok 1.0.92
+  /// reports `http_headers` as an unrecognized field and drops it. It needs no `type`, a `url`
+  /// is what makes an entry streamable HTTP, as in Codex.
+  ///
+  /// Grok also reads `mcpServers` from `~/.claude.json`, so a Mac whose default Claude Code
+  /// folder is wired already reaches the server from Grok. An entry here outranks that one —
+  /// `grok inspect` lists the `config.toml` entry and not the other — which is what makes
+  /// writing it worth it: Grok stops depending on one Claude account's file.
+  ///
+  /// The installer puts the binary in `~/.grok/bin` and links it from `~/.local/bin`. No
+  /// `bundleID`: the Grok app is a chat client, and nothing says it reads this file.
+  public static func grok(
+    home: URL,
+    systemExecutables: [URL] = [
+      URL(filePath: "/opt/homebrew/bin/grok"), URL(filePath: "/usr/local/bin/grok"),
+    ]
+  ) -> WiringClient {
+    WiringClient(
+      id: "grok", displayName: "Grok Build",
+      configURL: home.appending(path: ".grok/config.toml"), format: .toml,
+      evidence: [
+        home.appending(path: ".grok/bin/grok"), home.appending(path: ".local/bin/grok"),
+      ] + systemExecutables,
+      symbol: "terminal",
+      note: "Grok Build also reads Claude Code's ~/.claude.json; an entry here takes precedence.",
+      tomlHeadersKey: "headers")
   }
 }
