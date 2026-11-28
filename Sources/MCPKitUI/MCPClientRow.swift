@@ -109,6 +109,10 @@
           .disabled(noServer)
       case .unreadable, .notInstalled:
         Button(localized("Reveal")) { wiring.reveal(client) }
+        // With no token every status reads unreadable, but taking our entry out needs none.
+        if noServer, wiring.holdsEntry(in: client) {
+          Button(localized("Remove")) { perform { try wiring.remove(client) } }
+        }
       }
     }
 

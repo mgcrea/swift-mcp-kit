@@ -246,4 +246,75 @@ struct WiringChangeTests {
       try client.apply(change(upserting: ["a": http(client, "a")], scope: scope))
     }
   }
+
+  // MARK: - Review fixes
+
+  @Test("The user scope and two folder blocks change in one write, backed up as they were before")
+  func batchIsOneWrite() throws {
+    let directory = try scratchDirectory()
+    let client = WiringClient.claudeCode(
+      configURL: directory.appending(path: ".claude.json"), evidence: [directory])
+    let original: [String: Any] = [
+      "mcpServers": [:], "projects": ["/w": ["mcpServers": ["old": http(client, "old")]]],
+    ]
+    try JSONSerialization.data(withJSONObject: original).write(to: client.configURL)
+    let originalBytes = try Data(contentsOf: client.configURL)
+
+    let backup = try client.apply([
+      change(upserting: ["a": http(client, "a")]),
+      change(
+        upserting: ["a": http(client, "a")], removing: .allOwned,
+        scope: .claudeProject(folder: "/w")),
+      change(upserting: ["a": http(client, "a")], scope: .claudeProject(folder: "/x")),
+    ])
+    #expect(try backup.map { try Data(contentsOf: $0) } == originalBytes)
+    #expect(Set(try client.servers().keys) == ["a"])
+    #expect(Set(try client.servers(in: .claudeProject(folder: "/w")).keys) == ["a"])
+    #expect(Set(try client.claudeProjects().keys) == ["/w", "/x"])
+  }
+
+  @Test("A batch with a refused change writes none of them")
+  func batchRefusedWhole() throws {
+    let directory = try scratchDirectory()
+    let client = WiringClient.claudeCode(
+      configURL: directory.appending(path: ".claude.json"), evidence: [directory])
+    try JSONSerialization.data(withJSONObject: [
+      "projects": ["/w": ["mcpServers": ["a": ["command": "/bin/theirs"]]]]
+    ]).write(to: client.configURL)
+    let before = try Data(contentsOf: client.configURL)
+
+    #expect(throws: WiringError.taken(client: "Claude Code", key: "a")) {
+      try client.apply([
+        change(upserting: ["a": http(client, "a")]),
+        change(upserting: ["a": http(client, "a")], scope: .claudeProject(folder: "/w")),
+      ])
+    }
+    #expect(try Data(contentsOf: client.configURL) == before)
+  }
+
+  @Test("A folder block is refused for every client but Claude Code")
+  func folderBlockOnlyForClaudeCode() throws {
+    let client = WiringClient.cursor(home: try scratchDirectory())
+    #expect(throws: WiringError.unsupportedScope(client: "Cursor")) {
+      try client.apply(
+        change(upserting: ["a": http(client, "a")], scope: .claudeProject(folder: "/r")))
+    }
+    #expect(!FileManager.default.fileExists(atPath: client.configURL.path))
+  }
+
+  @Test("Rewriting unchanged TOML blocks of ours leaves the file as it is")
+  func tomlUnchangedBlocksStay() throws {
+    let client = client(.toml, in: try scratchDirectory())
+    let b = http(client, "b")
+    let a = http(client, "a")
+    try client.apply(change(upserting: ["b": b]))
+    try client.apply(change(upserting: ["a": a]))
+    let text = try String(contentsOf: client.configURL, encoding: .utf8)
+    // b was written first, so it sits above a; a sorted re-render would swap them.
+    #expect(
+      text.range(of: "[mcp_servers.b]")!.lowerBound < text.range(of: "[mcp_servers.a]")!.lowerBound)
+
+    #expect(try client.apply(change(upserting: ["a": a, "b": b])) == nil)
+    #expect(try String(contentsOf: client.configURL, encoding: .utf8) == text)
+  }
 }

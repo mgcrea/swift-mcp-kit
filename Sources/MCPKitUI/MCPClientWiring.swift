@@ -97,6 +97,14 @@
       return client.status(of: server)
     }
 
+    /// Whether the client's file holds an entry of ours, current or not. Answered with no token
+    /// too, so a row can still offer Remove while the Keychain is refusing it.
+    public func holdsEntry(in client: WiringClient) -> Bool {
+      _ = revision
+      return client.isWired(
+        WiredServer(key: key, url: "", token: "", backupSuffix: backupSuffix))
+    }
+
     public func configure(_ client: WiringClient, force: Bool = false) throws {
       guard let server else { throw Unavailable(message: unavailableReason) }
       try client.configure(server, force: force)

@@ -40,10 +40,14 @@ public struct WiringClient: Identifiable, Hashable, Sendable {
   /// Whether an entry with a `url` and a bearer header is known to work here. False for the
   /// clients that are reached through a `command` only.
   public let acceptsHTTP: Bool
+  /// Whether the file also holds per-folder blocks, `projects["<folder>"].mcpServers`, which
+  /// `WiringScope.claudeProject` writes. Claude Code's alone.
+  public let holdsClaudeProjects: Bool
 
   public init(
     id: String, displayName: String, configURL: URL, format: Format, bundleID: String? = nil,
-    evidence: [URL] = [], symbol: String, note: String? = nil, acceptsHTTP: Bool = true
+    evidence: [URL] = [], symbol: String, note: String? = nil, acceptsHTTP: Bool = true,
+    holdsClaudeProjects: Bool = false
   ) {
     self.id = id
     self.displayName = displayName
@@ -54,6 +58,7 @@ public struct WiringClient: Identifiable, Hashable, Sendable {
     self.symbol = symbol
     self.note = note
     self.acceptsHTTP = acceptsHTTP
+    self.holdsClaudeProjects = holdsClaudeProjects
   }
 
   public var rootKey: String {
@@ -128,7 +133,8 @@ extension WiringClient {
   ) -> WiringClient {
     WiringClient(
       id: id, displayName: displayName, configURL: configURL,
-      format: .json(rootKey: "mcpServers"), evidence: evidence, symbol: "terminal")
+      format: .json(rootKey: "mcpServers"), evidence: evidence, symbol: "terminal",
+      holdsClaudeProjects: true)
   }
 
   /// One client, not three: the ChatGPT app, the Codex CLI and the IDE extension read this one

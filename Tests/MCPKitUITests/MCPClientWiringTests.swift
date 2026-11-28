@@ -72,7 +72,9 @@ struct MCPClientWiringTests {
         == .unreadable("Drakar has no token to write, because the Keychain refused it."))
     #expect(throws: (any Error).self) { try wiring.configure(a) }
 
+    #expect(wiring.holdsEntry(in: a))
     try wiring.remove(a)
+    #expect(!wiring.holdsEntry(in: a))
     box.token = "tok"
     #expect(wiring.status(of: a) == .notConfigured)
   }

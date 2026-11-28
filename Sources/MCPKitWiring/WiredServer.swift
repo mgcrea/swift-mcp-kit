@@ -44,7 +44,7 @@ public enum WiringStatus: Equatable, Sendable {
 public enum WiringError: LocalizedError, Equatable {
   /// Nothing was written. The recovery is a decision, not a retry: `configure(force:)`.
   case taken(client: String, key: String)
-  /// A `WiringScope.claudeProject` change against a file that is not JSON.
+  /// A `WiringScope.claudeProject` change against a client other than Claude Code.
   case unsupportedScope(client: String)
 
   public var errorDescription: String? {
