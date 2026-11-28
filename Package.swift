@@ -60,6 +60,9 @@ let package = Package(
     .testTarget(name: "MCPKitTests", dependencies: ["MCPKit"]),
     .testTarget(name: "MCPKitLoopbackTests", dependencies: ["MCPKitLoopback"]),
     .testTarget(name: "MCPKitWiringTests", dependencies: ["MCPKitWiring"]),
+    // The client-wiring controller's policy, against config files in a scratch folder. No view
+    // is drawn: what a row shows is a function of `status(of:)`, which is what this tests.
+    .testTarget(name: "MCPKitUITests", dependencies: ["MCPKitUI", "MCPKitWiring"]),
     // Depends on no module: it reads the sources and the catalog off disk, so a lookup that
     // happens to resolve at runtime for the wrong reason cannot fool it.
     .testTarget(name: "MCPKitUILocalizationTests"),

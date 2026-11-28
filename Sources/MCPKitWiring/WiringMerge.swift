@@ -75,6 +75,17 @@ public enum WiringMerge {
     .sorted()
   }
 
+  /// Every key an entry of ours is built from, across the shapes `WiringClient.entry(for:)`
+  /// writes: `type`/`url`/`headers`, `url`/`http_headers`, and `command`/`args`/`env`.
+  ///
+  /// Dropped from an entry of ours before the new one is laid over it, so switching transport
+  /// leaves no key of the old shape behind: a `url` beside a `command` is an entry no client
+  /// reads the same way twice. Every other key — `disabled`, `enabled = false`, a timeout, a
+  /// tool list — is the person's or the client's, and is kept.
+  public static let ownedKeys: Set<String> = [
+    "type", "url", "headers", "http_headers", "command", "args", "env",
+  ]
+
   /// Write `entries` under `rootKey`, leaving every other key in the file alone.
   ///
   /// An entry of ours already there is updated rather than replaced, so keys a client or a
@@ -85,16 +96,25 @@ public enum WiringMerge {
     owns: Ownership
   ) -> [String: Any] {
     var root = root
-    var servers = root[rootKey] as? [String: Any] ?? [:]
+    root[rootKey] = mergedServers(
+      root[rootKey] as? [String: Any] ?? [:], entries: entries, owns: owns)
+    return root
+  }
+
+  /// `merged`, on the servers object itself.
+  public static func mergedServers(
+    _ servers: [String: Any], entries: [String: [String: Any]], owns: Ownership
+  ) -> [String: Any] {
+    var servers = servers
     for (key, entry) in entries {
       if let existing = servers[key] as? [String: Any], owns(key, existing) {
-        servers[key] = existing.merging(entry) { _, new in new }
+        servers[key] = existing.filter { !ownedKeys.contains($0.key) }
+          .merging(entry) { _, new in new }
       } else {
         servers[key] = entry
       }
     }
-    root[rootKey] = servers
-    return root
+    return servers
   }
 
   /// Every entry of ours out of `rootKey`, and nothing else.

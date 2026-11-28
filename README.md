@@ -62,8 +62,8 @@ gained a network dependency. Same reasoning that produced
 | --- | --- |
 | `MCPKit` | The protocol. Foundation only — no sockets, no SwiftUI. Every specification rule is a pure function over a frame, which is what lets the suite run offline on any platform. |
 | `MCPKitLoopback` | The listener: a POSIX socket on `127.0.0.1`, a hand-written HTTP/1.1 parser, the `Host`/`Origin`/bearer checks, and the Keychain token. |
-| `MCPKitUI` | The settings panel every consuming app otherwise builds again, `BastionRow`, and a toolbar button with a status light. |
-| `MCPKitWiring` | Writing the server into the MCP clients installed on this Mac — Claude Code, ChatGPT & Codex, Cursor, VS Code — so nobody pastes a token into a config by hand. |
+| `MCPKitUI` | The settings panel every consuming app otherwise builds again, a row per MCP client with Configure and Remove, `BastionRow`, and a toolbar button with a status light. |
+| `MCPKitWiring` | Writing the server into the MCP clients installed on this Mac (the eight in `WiringClient.catalog`, over HTTP or a stdio bridge) so nobody pastes a token into a config by hand. |
 
 ## Security
 
@@ -188,8 +188,56 @@ The files belong to other applications, so every write holds the same rules:
 - **Every write is backed up, atomic, 0600,** refused if the file changed since it was read,
   and skipped entirely when it would change nothing.
 
-Claude Desktop is not in the catalog: it runs local servers as commands and has no URL entry,
-so reaching it takes a stdio bridge inside the app.
+`WiringClient.catalog(home:)` holds the eight clients: Claude Code, Claude Desktop, Cursor,
+LM Studio, Windsurf, VS Code, ChatGPT & Codex and Antigravity CLI. Three of them, Claude Desktop,
+LM Studio and Windsurf, take a `command` only (`acceptsHTTP` is false), so an app with no stdio
+bridge lists `catalog(home:).filter(\.acceptsHTTP)`. A Claude Code row per `CLAUDE_CONFIG_DIR`
+folder is `claudeCode(configURL:…)` with `claudeCodeConfigURL(directory:home:)`, which knows the
+default folder's file sits beside it rather than inside.
+
+### Several entries, a bridge, a folder
+
+An app that serves more than one server (a gateway with a key per profile, an app with a key
+per surface) writes them in one `apply`, with its own rule for which entries are ours:
+
+```swift
+let entries = Dictionary(uniqueKeysWithValues: surfaces.map { surface in
+  ("cupertino-\(surface.id)",
+   client.entry(for: client.acceptsHTTP
+     ? .http(url: "http://127.0.0.1:\(port)/s/\(surface.id)", token: token)
+     : .command(path: bridge, args: ["--server=\(surface.id)"])))
+})
+try client.apply(WiringChange(
+  upserting: entries, removing: .keys(switchedOff), owns: isOurs,
+  backupSuffix: "cupertino-backup"))
+```
+
+An entry of ours that is rewritten keeps every key that is not one of `WiringMerge.ownedKeys`
+(`disabled`, `enabled = false`, a timeout), and loses every key of its old shape, so switching
+between HTTP and a bridge never leaves a `url` beside a `command`. `scope:
+.claudeProject(folder:)` writes into `projects["<folder>"].mcpServers` of Claude Code's file
+instead, which every session opened in that folder reads, and nothing else in the file moves.
+
+### A row per client
+
+`MCPKitUI` draws the list, so an app does not write it again. `MCPClientWiring` holds the
+policy (which clients, what each one's file says, when a config may be rewritten unasked) and
+`MCPClientRow` is one client's line in a settings `Form`, with Configure, Update, Remove and
+Replace…:
+
+```swift
+let wiring = MCPClientWiring(
+  appName: "Drakar", key: "drakar", autoRewires: true, subsystem: "io.mgcrea.drakar",
+  url: { "http://127.0.0.1:\(port)/mcp" }, token: { controller.token })
+
+Section("Clients") {
+  ForEach(wiring.clients) { MCPClientRow(client: $0, wiring: wiring) }
+}
+```
+
+Call `wiring.rewire()` after the token is regenerated or the port moves: it updates each client
+already holding a stale entry of ours, and never one nobody configured. Pass `autoRewires: false`
+for a Debug build that writes the same key as the installed app with a token of its own.
 
 ### Handing the server to Bastion
 

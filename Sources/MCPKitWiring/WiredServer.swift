@@ -44,6 +44,8 @@ public enum WiringStatus: Equatable, Sendable {
 public enum WiringError: LocalizedError, Equatable {
   /// Nothing was written. The recovery is a decision, not a retry: `configure(force:)`.
   case taken(client: String, key: String)
+  /// A `WiringScope.claudeProject` change against a file that is not JSON.
+  case unsupportedScope(client: String)
 
   public var errorDescription: String? {
     switch self {
@@ -51,6 +53,8 @@ public enum WiringError: LocalizedError, Equatable {
       return
         "\(client)'s config already has an entry named '\(key)' that points somewhere else. "
         + "Nothing was changed."
+    case .unsupportedScope(let client):
+      return "\(client)'s config has no per-folder servers. Nothing was changed."
     }
   }
 }
@@ -59,26 +63,19 @@ public enum WiringError: LocalizedError, Equatable {
 
 extension WiringClient {
 
-  /// The entry this client is given, in the dialect its file speaks.
-  ///
-  /// Codex has no `type` — a `url` is what makes an entry streamable HTTP there — and its
-  /// headers key takes a literal, which is what makes wiring it possible at all.
+  /// The entry this client is given for `server`. `entry(for: .http(…))`, kept by name.
   public func entry(for server: WiredServer) -> [String: Any] {
-    let headers = ["Authorization": "Bearer \(server.token)"]
-    switch format {
-    case .json: return ["type": "http", "url": server.url, "headers": headers]
-    case .toml: return ["url": server.url, "http_headers": headers]
-    }
+    entry(for: .http(url: server.url, token: server.token))
   }
 
   /// Read from the file on every call, and cached nowhere: the file belongs to another
   /// application, and any cached answer is one it can make stale.
   public func status(of server: WiredServer) -> WiringStatus {
     guard isInstalled else { return .notInstalled }
-    let servers: [String: Any]
-    do { servers = try load().servers } catch { return .unreadable(error.localizedDescription) }
+    let current: [String: Any]
+    do { current = try servers() } catch { return .unreadable(error.localizedDescription) }
     switch WiringMerge.state(
-      of: servers, key: server.key, expected: entry(for: server), owns: server.owns)
+      of: current, key: server.key, expected: entry(for: server), owns: server.owns)
     {
     case .missing: return .notConfigured
     case .matches: return .configured
@@ -93,8 +90,8 @@ extension WiringClient {
   /// client is somebody's decision; keeping a wired one current is not a way to make it for
   /// them.
   public func isWired(_ server: WiredServer) -> Bool {
-    guard let servers = try? load().servers else { return false }
-    return servers.contains { key, value in
+    guard let current = try? servers() else { return false }
+    return current.contains { key, value in
       guard let entry = value as? [String: Any] else { return false }
       return server.owns(key: key, entry: entry)
     }
@@ -106,99 +103,17 @@ extension WiringClient {
   /// `WiringError.taken` and nothing else.
   @discardableResult
   public func configure(_ server: WiredServer, force: Bool = false) throws -> URL? {
-    try retryingIfChanged {
-      let loaded = try load()
-      if !force,
-        !WiringMerge.collisions(servers: loaded.servers, keys: [server.key], owns: server.owns)
-          .isEmpty
-      {
-        throw WiringError.taken(client: displayName, key: server.key)
-      }
-      let root = WiringMerge.merged(
-        into: loaded.root, rootKey: rootKey, entries: [server.key: entry(for: server)],
-        owns: server.owns)
-      let written = (root[rootKey] as? [String: Any])?[server.key] as? [String: Any] ?? [:]
-      // Only our own block carries keys over; a forced write replaces somebody else's whole.
-      if let document = loaded.document,
-        let existing = loaded.servers[server.key] as? [String: Any],
-        server.owns(key: server.key, entry: existing)
-      {
-        try WiringTOML.checkCarriable(document, name: server.key, entry: written)
-      }
-      return try save(
-        loaded, root: root, upserting: [server.key: written], backupSuffix: server.backupSuffix)
-    }
+    try apply(
+      WiringChange(
+        upserting: [server.key: entry(for: server)], owns: server.owns,
+        backupSuffix: server.backupSuffix),
+      force: force)
   }
 
   /// Every entry of ours out of the config. A file that does not exist is nothing to do.
   @discardableResult
   public func unwire(_ server: WiredServer) throws -> URL? {
-    try retryingIfChanged {
-      let loaded = try load()
-      guard loaded.stamp != .absent else { return nil }
-      let root = WiringMerge.unmerged(from: loaded.root, rootKey: rootKey, owns: server.owns)
-      return try save(loaded, root: root, upserting: [:], backupSuffix: server.backupSuffix)
-    }
-  }
-
-  // MARK: - The file
-
-  private struct Loaded {
-    let stamp: WiringFile.Stamp
-    /// The whole JSON document, or `[rootKey: servers]` for TOML — which is what lets the
-    /// merge above be the same merge for both.
-    let root: [String: Any]
-    let document: WiringTOML.Document?
-    let rootKey: String
-
-    var servers: [String: Any] { root[rootKey] as? [String: Any] ?? [:] }
-  }
-
-  /// The stamp is taken before the read, so it describes the bytes the change is computed from.
-  private func load() throws -> Loaded {
-    let stamp = WiringFile.stamp(of: configURL)
-    switch format {
-    case .json:
-      let root = stamp == .absent ? [:] : try WiringFile.readJSON(configURL)
-      return Loaded(stamp: stamp, root: root, document: nil, rootKey: rootKey)
-    case .toml:
-      let document = stamp == .absent ? WiringTOML.empty : try WiringTOML.read(configURL)
-      return Loaded(
-        stamp: stamp, root: [rootKey: document.servers], document: document, rootKey: rootKey)
-    }
-  }
-
-  private func save(
-    _ loaded: Loaded, root: [String: Any], upserting: [String: [String: Any]],
-    backupSuffix: String
-  ) throws -> URL? {
-    switch format {
-    case .json:
-      // Compared as values before serialising. A client writes its file in its own key order
-      // and this writes sorted, so byte equality would call an unchanged config changed and
-      // reorder somebody's file on every pass.
-      guard !NSDictionary(dictionary: root).isEqual(to: loaded.root) else { return nil }
-      return try WiringFile.write(
-        json: root, to: configURL, backupSuffix: backupSuffix, expecting: loaded.stamp)
-    case .toml:
-      let document = loaded.document ?? WiringTOML.empty
-      let after = root[rootKey] as? [String: Any] ?? [:]
-      let removed = Set(document.tables.keys).subtracting(after.keys)
-      let text = WiringTOML.spliced(document, removing: removed, upserting: upserting)
-      guard text != document.text else { return nil }
-      return try WiringFile.write(
-        Data(text.utf8), to: configURL, backupSuffix: backupSuffix, expecting: loaded.stamp)
-    }
-  }
-
-  /// Once more when the file changed underneath, re-reading from the start — so the second pass
-  /// re-runs the collision check against whatever arrived in the window. Twice, not until it
-  /// succeeds: a file rewritten faster than this can read it is not a race worth re-entering.
-  private func retryingIfChanged<T>(_ body: () throws -> T) throws -> T {
-    do {
-      return try body()
-    } catch WiringFile.WriteError.changedUnderneath(_) {
-      return try body()
-    }
+    try apply(
+      WiringChange(removing: .allOwned, owns: server.owns, backupSuffix: server.backupSuffix))
   }
 }

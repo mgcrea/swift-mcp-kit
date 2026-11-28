@@ -2,17 +2,19 @@ import Foundation
 
 /// An MCP client installed on this Mac, and the file it keeps its servers in.
 ///
-/// The catalog below is the clients that can reach a loopback URL with a bearer header, which
-/// is the only thing a server built on `MCPKitLoopback` can offer. Three are left out on
-/// purpose:
+/// The catalog below is every client the apps on this package write to. Three of them take a
+/// `command` only, and `acceptsHTTP` says so:
 ///
-/// - **Claude Desktop** runs every local server as a `command`; it has no URL entry at all.
-///   Reaching it takes a stdio bridge inside the app, which is Bastion's answer and not this
-///   package's.
+/// - **Claude Desktop** runs every local server as a `command`; its config is validated
+///   against a stdio-only schema.
 /// - **Windsurf** spells a remote server `serverUrl`, and its header shape is unverified.
 /// - **LM Studio** holds bare `url` entries with no header anywhere in its file, so an entry
 ///   carrying a token is unverified there. A client that quietly ignores an entry is worse
-///   than one that is not listed.
+///   than one that spawns a process.
+///
+/// An app that serves loopback HTTP and has no stdio bridge, which is every app on
+/// `MCPKitLoopback` alone, lists `catalog(home:).filter(\.acceptsHTTP)`. Bastion and Cupertino
+/// ship a bridge and reach all eight.
 public struct WiringClient: Identifiable, Hashable, Sendable {
 
   /// What the file is written in.
@@ -35,10 +37,13 @@ public struct WiringClient: Identifiable, Hashable, Sendable {
   public let symbol: String
   /// A caveat worth showing beside the client.
   public let note: String?
+  /// Whether an entry with a `url` and a bearer header is known to work here. False for the
+  /// clients that are reached through a `command` only.
+  public let acceptsHTTP: Bool
 
   public init(
     id: String, displayName: String, configURL: URL, format: Format, bundleID: String? = nil,
-    evidence: [URL] = [], symbol: String, note: String? = nil
+    evidence: [URL] = [], symbol: String, note: String? = nil, acceptsHTTP: Bool = true
   ) {
     self.id = id
     self.displayName = displayName
@@ -48,6 +53,7 @@ public struct WiringClient: Identifiable, Hashable, Sendable {
     self.evidence = evidence
     self.symbol = symbol
     self.note = note
+    self.acceptsHTTP = acceptsHTTP
   }
 
   public var rootKey: String {
@@ -55,6 +61,11 @@ public struct WiringClient: Identifiable, Hashable, Sendable {
     case .json(let rootKey): return rootKey
     case .toml: return WiringTOML.rootKey
     }
+  }
+
+  /// Where LaunchServices finds the client's app, for its icon. `nil` for a CLI.
+  public var applicationURL: URL? {
+    bundleID.flatMap { Workspace.application(bundleIdentifier: $0) }
   }
 
   /// Deliberately not `which`: an app launched by Finder inherits `PATH=/usr/bin:/bin` and
@@ -71,6 +82,40 @@ public struct WiringClient: Identifiable, Hashable, Sendable {
 // MARK: - The catalog
 
 extension WiringClient {
+
+  /// Every client, in the order the apps list them. The Claude Code row is the default config
+  /// folder's; an app that knows about other `CLAUDE_CONFIG_DIR` folders adds a row per folder
+  /// with `claudeCode(configURL:…)` and `claudeCodeConfigURL(directory:home:)`.
+  public static func catalog(home: URL) -> [WiringClient] {
+    [
+      .claudeCode(
+        configURL: claudeCodeConfigURL(directory: nil, home: home),
+        evidence: [
+          home.appending(path: ".claude"),
+          URL(filePath: "/opt/homebrew/bin/claude"),
+          URL(filePath: "/usr/local/bin/claude"),
+        ]),
+      .claudeDesktop(home: home), .cursor(home: home), .lmStudio(home: home),
+      .windsurf(home: home), .visualStudioCode(home: home), .codex(home: home),
+      .antigravity(home: home),
+    ]
+  }
+
+  /// The file a Claude Code config folder keeps its user-scope servers in.
+  ///
+  /// The asymmetry is Claude Code's own: the default folder is `~/.claude`, but its file is
+  /// `~/.claude.json`, beside it. A folder named by `CLAUDE_CONFIG_DIR` keeps its file inside.
+  /// `~/.claude/.claude.json` exists on a Mac that has run a recent Claude Code, holding
+  /// first-run bookkeeping and no servers, so a rule of the shape "the `.claude.json` in the
+  /// folder" picks the wrong file for the default one. Pass `nil` for the default folder.
+  public static func claudeCodeConfigURL(directory: URL?, home: URL) -> URL {
+    guard let directory else { return home.appending(path: ".claude.json") }
+    let standardized = directory.standardizedFileURL.resolvingSymlinksInPath()
+    let defaultFolder = home.appending(path: ".claude").standardizedFileURL
+      .resolvingSymlinksInPath()
+    if standardized == defaultFolder { return home.appending(path: ".claude.json") }
+    return directory.appending(path: ".claude.json")
+  }
 
   /// Claude Code's user-scope servers — the top-level `mcpServers` every session reads.
   ///
@@ -130,5 +175,70 @@ extension WiringClient {
         URL(filePath: "/usr/local/bin/code"),
       ],
       symbol: "chevron.left.forwardslash.chevron.right")
+  }
+
+  /// Command entries only: its config is validated against a stdio-only schema.
+  public static func claudeDesktop(home: URL) -> WiringClient {
+    WiringClient(
+      id: "claude-desktop", displayName: "Claude Desktop",
+      configURL: home.appending(
+        path: "Library/Application Support/Claude/claude_desktop_config.json"),
+      format: .json(rootKey: "mcpServers"),
+      bundleID: "com.anthropic.claudefordesktop",
+      evidence: [URL(filePath: "/Applications/Claude.app")],
+      symbol: "sparkles", acceptsHTTP: false)
+  }
+
+  /// Command entries only. LM Studio does take a URL — its own config may hold remote servers —
+  /// but as a bare `url` with no header anywhere in the file, so an entry carrying a token is
+  /// unverified here.
+  public static func lmStudio(home: URL) -> WiringClient {
+    WiringClient(
+      id: "lm-studio", displayName: "LM Studio",
+      configURL: home.appending(path: ".lmstudio/mcp.json"),
+      format: .json(rootKey: "mcpServers"),
+      bundleID: "ai.elementlabs.lmstudio",
+      evidence: [URL(filePath: "/Applications/LM Studio.app"), home.appending(path: ".lmstudio")],
+      symbol: "cpu", acceptsHTTP: false)
+  }
+
+  /// Command entries only: Windsurf's documented remote shape is a `serverUrl`, and whether it
+  /// sends a header from one is unverified.
+  public static func windsurf(home: URL) -> WiringClient {
+    WiringClient(
+      id: "windsurf", displayName: "Windsurf",
+      configURL: home.appending(path: ".codeium/windsurf/mcp_config.json"),
+      format: .json(rootKey: "mcpServers"),
+      bundleID: "com.exafunction.windsurf",
+      evidence: [
+        URL(filePath: "/Applications/Windsurf.app"), home.appending(path: ".codeium/windsurf"),
+      ],
+      symbol: "wind", acceptsHTTP: false)
+  }
+
+  /// Antigravity CLI (`agy`).
+  ///
+  /// `agy mcp add` writes a remote server Windsurf's way, `serverUrl` + `headers`, but agy
+  /// 1.5.18 reads `type`/`url`/`headers` as well: a loopback probe saw `Authorization: Bearer …`
+  /// on `initialize` and `tools/list` from both shapes. `agy mcp disable` adds `disabled: true`
+  /// beside the entry's keys, which an update keeps. Its own edits rewrite the file `0644`,
+  /// token included, until the next write here puts it back to `0600`.
+  ///
+  /// Evidence is the CLI, never `~/.gemini` alone, which Gemini CLI shares. No `bundleID`: the
+  /// Antigravity IDE is a separate application, and nothing yet says it reads this file.
+  public static func antigravity(
+    home: URL,
+    systemExecutables: [URL] = [
+      URL(filePath: "/opt/homebrew/bin/agy"), URL(filePath: "/usr/local/bin/agy"),
+    ]
+  ) -> WiringClient {
+    WiringClient(
+      id: "antigravity", displayName: "Antigravity CLI",
+      configURL: home.appending(path: ".gemini/config/mcp_config.json"),
+      format: .json(rootKey: "mcpServers"),
+      evidence: [
+        home.appending(path: ".gemini/antigravity-cli"), home.appending(path: ".local/bin/agy"),
+      ] + systemExecutables,
+      symbol: "terminal")
   }
 }

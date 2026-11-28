@@ -280,15 +280,18 @@ public enum WiringTOML {
   ///
   /// Our block is re-rendered rather than edited in place, so what it carries over has to be
   /// something the scanner read and `render` can spell. A key it could not type is refused by
-  /// line rather than silently dropped — unless `entry` sets it, in which case it is being
-  /// replaced anyway. Only for a block whose keys are carried: one replaced whole, as a forced
+  /// line rather than silently dropped — unless `entry` sets it or it is one of
+  /// `WiringMerge.ownedKeys`, in which case it is being replaced anyway. Only for a block whose keys are carried: one replaced whole, as a forced
   /// write over somebody else's is, loses nothing it meant to keep.
   public static func checkCarriable(
     _ document: Document, name: String, entry: [String: Any]
   ) throws {
     guard let table = document.tables[name] else { return }
     let line = table.ranges.first?.lowerBound ?? 0
-    let lost = table.unreadable.filter { entry[String($0.prefix { $0 != "." })] == nil }
+    let lost = table.unreadable.filter {
+      let top = String($0.prefix { $0 != "." })
+      return entry[top] == nil && !WiringMerge.ownedKeys.contains(top)
+    }
     if !lost.isEmpty {
       throw ScanError.unsupportedShape(
         line: line,
