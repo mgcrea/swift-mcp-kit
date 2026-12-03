@@ -375,8 +375,8 @@ MCPToolbarButton(
 
 ## Localization
 
-`MCPKitUI` ships its own strings in English, French, German, Italian and Spanish, in
-`Sources/MCPKitUI/Resources/Localizable.xcstrings`. Which language shows follows **the app's**
+`MCPKitUI` and `MCPKitActivity` ship their own strings in English, French, German, Italian and
+Spanish, each in its own `Sources/<module>/Resources/Localizable.xcstrings`. Which language shows follows **the app's**
 language, not the Mac's: an English-only app on a French Mac stays English throughout, and an app
 translated into one of those languages gets the panel, the toolbar button and its popover in it,
 beside its own screens. An app that ships a language the kit lacks shows the kit's words in
@@ -409,7 +409,10 @@ compiles with `xcstringstool` into every language. Each translation also keeps i
 specifiers, names and paths.
 
 Adding a string means adding its French, German, Italian and Spanish in the same commit
-(`CatalogScanner.shippedLanguages`).
+(`CatalogScanner.shippedLanguages`). A new UI module joins `CatalogScanner.Module.all`. To edit a
+catalog by script, Python's `json.dumps(d, indent=2, separators=(',', ': '), ensure_ascii=False,
+sort_keys=True)` plus a final newline reproduces these files byte for byte (checked 2026-12-03).
+The `' : '` separator Xcode writes in the apps' own catalogs rewrites every line here.
 
 ## Requirements
 
