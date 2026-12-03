@@ -56,14 +56,55 @@ listening socket, so it needs its own home rather than a version of that one whi
 gained a network dependency. Same reasoning that produced
 [`swift-cloudflare-kit`](https://github.com/mgcrea/swift-cloudflare-kit).
 
-## The four products
+## The five products
 
 | | |
 | --- | --- |
 | `MCPKit` | The protocol. Foundation only — no sockets, no SwiftUI. Every specification rule is a pure function over a frame, which is what lets the suite run offline on any platform. |
 | `MCPKitLoopback` | The listener: a POSIX socket on `127.0.0.1`, a hand-written HTTP/1.1 parser, the `Host`/`Origin`/bearer checks, and the Keychain token. |
+| `MCPKitActivity` | What agents say they are doing: `AgentActivityStore`, the card a window draws (`AgentActivityOverlay`), the toolbar's list and the settings row. SwiftUI and `MCPKit` only, so it builds for iOS. See [Agent activity](#agent-activity). |
 | `MCPKitUI` | The settings panel every consuming app otherwise builds again, a row per MCP client with Configure and Remove, `BastionRow`, and a toolbar button with a status light. |
 | `MCPKitWiring` | Writing the server into the MCP clients installed on this Mac (the nine in `WiringClient.catalog`, over HTTP or a stdio bridge) so nobody pastes a token into a config by hand. |
+
+## Agent activity
+
+An agent working for minutes can tell the person what it is doing, in a card over the app's
+window, with links to the things it names. MCP has no way for a client to push progress to a
+server, so it is a tool: `table.addProgressTool(prefix:target:mentionKinds:sink:)` adds
+`<prefix>_report_progress`, always listed and read-only, and `AgentReport.instructions(toolName:)`
+is the paragraph to add to the server's instructions.
+
+```swift
+let store = AgentActivityStore()            // one for the app, memory only
+store.resolver = PersonLinks(…)             // the app's AgentMentionResolver
+store.isShown = prefs.bool(forKey: "agentReports")   // kept in line with the preference
+
+table.addProgressTool(
+  prefix: "filiation", target: AgentTarget(name: "tree", description: "…"),
+  mentionKinds: ["person": "a person's id"]
+) { report in
+  // The target as the agent wrote it (a name, a prefix, nothing): resolved to the app's own
+  // key, so a window can tell its tasks, or refused with a sentence the agent reads.
+  var report = report
+  report.target = try await resolveTree(report.target)
+  return try await store.receiver(report)
+}
+
+// In each window:
+canvas.overlay(alignment: .topTrailing) {
+  AgentActivityOverlay(store: store) { $0.target == tree.id.uuidString }
+}
+// And the toolbar button lists the tasks once the store is in its environment:
+MCPToolbarButton(…).environment(store)
+```
+
+An app with one window passes no `target` and matches every task. `MCPActivity.record(_:at:)`
+given the whole `AuditEntry` also keeps the last tool called, which `MCPStatusLabel` names.
+
+A message is Markdown with bold, italic and two kinds of link: `mcp:<kind>/<id>`, which the
+app's `AgentMentionResolver` labels (its own name for the thing, or plain text for what it
+withholds) and opens, and `https`, drawn with its host. No other link is ever clickable. The
+design: [docs/superpowers/specs/2026-12-03-agent-activity-design.md](docs/superpowers/specs/2026-12-03-agent-activity-design.md).
 
 ## Security
 

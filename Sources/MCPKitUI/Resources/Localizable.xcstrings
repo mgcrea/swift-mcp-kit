@@ -871,6 +871,36 @@
         }
       }
     },
+    "Last request from an agent: %@, %@": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letzte Anfrage eines Agenten: %@, %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Última solicitud de un agente: %@, %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernière requête d’un agent : %@, %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultima richiesta di un agente: %@, %@"
+          }
+        }
+      }
+    },
     "Let an AI agent on this Mac reach your data": {
       "extractionState": "manual",
       "generatesSymbol": false,

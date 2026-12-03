@@ -1,4 +1,5 @@
 #if os(macOS) || targetEnvironment(macCatalyst)
+  import MCPKitActivity
   import MCPKitLoopback
   import SwiftUI
 
@@ -9,6 +10,9 @@
   /// nobody who does not already know it is there looks, and because the light means the same
   /// in each: none while nothing listens, green while it does, pulsing once at each request,
   /// orange when a request was turned away for its token, red when it failed.
+  ///
+  /// With an `AgentActivityStore` in the environment, the popover lists the tasks agents report
+  /// on (`AgentActivityList`), a row showing its task again in the window.
   ///
   /// What differs between apps comes in from outside: `setup` is the section drawn once the
   /// server listens (`MCPCopySetup` in a sandboxed app, its own client rows in one that may
@@ -32,6 +36,10 @@
     private let statusView: (MCPStatus) -> AnyView
 
     @State private var isPresented = false
+    /// The tasks agents report on, listed in the popover when the app puts its store in the
+    /// environment (`.environment(store)`): an environment value rather than a parameter, so
+    /// no app's call changes.
+    @Environment(AgentActivityStore.self) private var agentActivity: AgentActivityStore?
 
     /// - Parameters:
     ///   - access: A line under the status on what an agent may do, which the app words for
@@ -125,6 +133,10 @@
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             }
+          }
+          if let agentActivity, agentActivity.isShown, !agentActivity.tasks.isEmpty {
+            Divider()
+            AgentActivityList(store: agentActivity)
           }
           if case .running(let port) = state {
             Divider()

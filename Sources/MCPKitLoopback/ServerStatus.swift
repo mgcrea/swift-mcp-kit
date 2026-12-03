@@ -10,10 +10,14 @@ import MCPKit
 public struct MCPActivity: Equatable, Sendable {
   public var lastServed: Date?
   public var lastTurnedAway: Date?
+  /// The tool the last served request called, from the audit entry's `name`: a name, never an
+  /// argument. App-wide, as the listener is: it says what an agent last did, not where.
+  public var lastTool: String?
 
-  public init(lastServed: Date? = nil, lastTurnedAway: Date? = nil) {
+  public init(lastServed: Date? = nil, lastTurnedAway: Date? = nil, lastTool: String? = nil) {
     self.lastServed = lastServed
     self.lastTurnedAway = lastTurnedAway
+    self.lastTool = lastTool
   }
 
   public enum Kind: Equatable, Sendable {
@@ -38,6 +42,17 @@ public struct MCPActivity: Equatable, Sendable {
     switch kind {
     case .served: lastServed = date
     case .turnedAway: lastTurnedAway = date
+    }
+  }
+
+  /// Records one audit line: its kind, and the tool it called when it called one. A request
+  /// that called none (a listing, a handshake) leaves the last tool as it was, since "the
+  /// agent listed the tools" says less than the tool it called before.
+  public mutating func record(_ entry: AuditEntry, at date: Date) {
+    guard let kind = Kind(entry.outcome) else { return }
+    record(kind, at: date)
+    if kind == .served, entry.method == "tools/call", let name = entry.name {
+      lastTool = name
     }
   }
 }

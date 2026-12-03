@@ -76,7 +76,12 @@ public struct MCPStatusLabel: View {
           // Formatted first: a key's interpolation must not nest a call, or the catalog
           // checks cannot match it to its entry.
           let when = served.formatted(.relative(presentation: .named))
-          Text(localized("Last request from an agent: \(when)"))
+          // The tool by its name, as the agent called it: app-wide, never a window's.
+          if let tool = activity.lastTool {
+            Text(localized("Last request from an agent: \(tool), \(when)"))
+          } else {
+            Text(localized("Last request from an agent: \(when)"))
+          }
         } else {
           Text(localized("No request from an agent yet."))
         }

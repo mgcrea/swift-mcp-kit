@@ -98,4 +98,36 @@ struct ServerStatusTests {
     #expect(activity.lastServed == now.addingTimeInterval(2))
     #expect(activity.lastTurnedAway == now.addingTimeInterval(1))
   }
+
+  private func entry(
+    _ method: String?, _ name: String?, _ outcome: AuditOutcome = .served
+  ) -> AuditEntry {
+    AuditEntry(
+      method: method, name: name, client: nil, declaredClient: nil, protocolVersion: nil,
+      outcome: outcome, durationMs: 1)
+  }
+
+  @Test("The last tool called is kept, and a call that names none leaves it")
+  func lastTool() {
+    var activity = MCPActivity()
+    activity.record(entry("tools/call", "app_get_person"), at: now)
+    #expect(activity.lastTool == "app_get_person")
+    #expect(activity.lastServed == now)
+    activity.record(entry("tools/list", nil), at: now.addingTimeInterval(5))
+    #expect(activity.lastTool == "app_get_person")
+    #expect(activity.lastServed == now.addingTimeInterval(5))
+    // A tool error is still the agent's call, and still the last thing it did.
+    activity.record(entry("tools/call", "app_edit", .toolError), at: now.addingTimeInterval(6))
+    #expect(activity.lastTool == "app_edit")
+  }
+
+  @Test("A refused request names no tool")
+  func refusedNamesNoTool() {
+    var activity = MCPActivity()
+    activity.record(entry("tools/call", "app_edit", .refused(httpStatus: 401)), at: now)
+    #expect(activity.lastTool == nil)
+    #expect(activity.lastTurnedAway == now)
+    activity.record(entry("tools/call", "app_edit", .refused(httpStatus: 403)), at: now)
+    #expect(activity.lastTool == nil)
+  }
 }

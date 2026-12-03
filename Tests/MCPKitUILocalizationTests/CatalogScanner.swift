@@ -22,10 +22,9 @@ enum CatalogScanner {
     var name: String
 
     static let ui = Module(name: "MCPKitUI")
+    static let activity = Module(name: "MCPKitActivity")
 
-    /// One module today. A list all the same, so a second UI target is a line here rather
-    /// than a rewrite of every test.
-    static let all: [Module] = [.ui]
+    static let all: [Module] = [.ui, .activity]
   }
 
   /// Every language the package ships beside English, the four swift-support-kit ships. A

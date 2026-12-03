@@ -45,21 +45,30 @@ let package = Package(
   products: [
     .library(name: "MCPKit", targets: ["MCPKit"]),
     .library(name: "MCPKitLoopback", targets: ["MCPKitLoopback"]),
+    .library(name: "MCPKitActivity", targets: ["MCPKitActivity"]),
     .library(name: "MCPKitUI", targets: ["MCPKitUI"]),
     .library(name: "MCPKitWiring", targets: ["MCPKitWiring"]),
   ],
   targets: [
     .target(name: "MCPKit"),
     .target(name: "MCPKitLoopback", dependencies: ["MCPKit"]),
+    // What agents report they are doing, and the views that show it. Depends on no socket, so
+    // an iOS app can show tasks that reach it some other way.
+    .target(
+      name: "MCPKitActivity",
+      dependencies: ["MCPKit"],
+      resources: [.process("Resources")]
+    ),
     .target(
       name: "MCPKitUI",
-      dependencies: ["MCPKitLoopback", "MCPKitWiring"],
+      dependencies: ["MCPKitLoopback", "MCPKitWiring", "MCPKitActivity"],
       resources: [.process("Resources")]
     ),
     .target(name: "MCPKitWiring"),
     .testTarget(name: "MCPKitTests", dependencies: ["MCPKit"]),
     .testTarget(name: "MCPKitLoopbackTests", dependencies: ["MCPKitLoopback"]),
     .testTarget(name: "MCPKitWiringTests", dependencies: ["MCPKitWiring"]),
+    .testTarget(name: "MCPKitActivityTests", dependencies: ["MCPKitActivity", "MCPKit"]),
     // The client-wiring controller's policy, against config files in a scratch folder. No view
     // is drawn: what a row shows is a function of `status(of:)`, which is what this tests.
     .testTarget(name: "MCPKitUITests", dependencies: ["MCPKitUI", "MCPKitWiring"]),
