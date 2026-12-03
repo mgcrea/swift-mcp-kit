@@ -102,6 +102,12 @@ public final class AgentActivityStore {
   private var expanded: Set<String> = []
   /// Folded to a pill by the person, or by opening another task in its place.
   private var collapsed: Set<String> = []
+  /// When each task was last brought to the front of its card, by the person or by the store,
+  /// as a count that only rises: the card shows, of its pages, the one brought forward last.
+  private var broughtForward: [String: Int] = [:]
+  private var forwardCount = 0
+  /// The date of each task's latest report the person has had on screen.
+  private var seen: [String: Date] = [:]
 
   public let capacity: Int
   public let messagesPerTask: Int
@@ -135,10 +141,19 @@ public final class AgentActivityStore {
   public func receive(_ report: AgentReport) {
     if let index = tasks.firstIndex(where: { $0.id == report.task }) {
       var task = tasks.remove(at: index)
+      let wasFailed = task.state == .failed
       task.apply(report, keeping: messagesPerTask)
       tasks.insert(task, at: 0)
+      // A failure comes to the front once, when it happens: the page the person would want.
+      if report.state == .failed, !wasFailed { bringForward(report.task) }
     } else {
+      // A new task takes the card only when nothing is under way for its target; otherwise it
+      // waits as a page, so a card being read never changes under the reader.
+      let busy = tasks.contains {
+        $0.target == report.target && !$0.isFinished && !dismissed.contains($0.id)
+      }
       tasks.insert(AgentTask(report: report), at: 0)
+      if !busy || report.state == .failed { bringForward(report.task) }
     }
     // A task working again unfolds: the person folded what it said then, not what it says now.
     if report.state == .working { collapsed.remove(report.task) }
@@ -155,6 +170,8 @@ public final class AgentActivityStore {
       dismissed.remove(id)
       expanded.remove(id)
       collapsed.remove(id)
+      broughtForward[id] = nil
+      seen[id] = nil
     }
   }
 
@@ -180,12 +197,10 @@ public final class AgentActivityStore {
     expanded.remove(id)
   }
 
-  /// Shows a dismissed or folded task again as its window's card, folding the others: a card is
-  /// the newest task not folded, so the task restored would otherwise stay a pill, or past the
-  /// pills drawn.
+  /// Shows a dismissed or folded task again, as the page its window's card shows.
   public func restore(_ id: String) {
     dismissed.remove(id)
-    focus(id, among: tasks)
+    select(id)
   }
 
   public func isDismissed(_ id: String) -> Bool { dismissed.contains(id) }
@@ -215,9 +230,61 @@ public final class AgentActivityStore {
     return tasks.filter { !dismissed.contains($0.id) && matches($0) }
   }
 
-  /// Opens `id` as the window's card and folds the others it draws.
+  /// Opens `id` as the window's card. `shown` is no longer used: the card's other tasks are
+  /// its other pages.
+  @available(*, deprecated, renamed: "select(_:)")
   public func focus(_ id: String, among shown: [AgentTask]) {
-    for task in shown where task.id != id { collapse(task.id) }
+    select(id)
+  }
+
+  // MARK: Pages
+
+  /// A window's tasks as the pages of its card, in the order they started: a new task is a page
+  /// on the right and never takes the place of one being read.
+  public func pages(matching matches: (AgentTask) -> Bool) -> [AgentTask] {
+    visibleTasks(matching: matches).sorted {
+      ($0.started, $0.id) < ($1.started, $1.id)
+    }
+  }
+
+  /// The page the card shows: of `pages`, the one brought forward last, by the person or by a
+  /// failure, or by being the first task when nothing else was under way. The first page when
+  /// none was.
+  public func current(in pages: [AgentTask]) -> AgentTask? {
+    pages.max { (broughtForward[$0.id] ?? -1) < (broughtForward[$1.id] ?? -1) }
+  }
+
+  /// Shows `id` as its card's page, the card unfolded: a swipe, a chevron, a row of the
+  /// toolbar's list.
+  public func select(_ id: String) {
+    bringForward(id)
     expand(id)
+  }
+
+  /// Notes that the person has the task's latest report on screen.
+  public func markSeen(_ task: AgentTask) {
+    if seen[task.id] != task.updated { seen[task.id] = task.updated }
+  }
+
+  /// Whether the task has said something the person has not had on screen: a page the card is
+  /// not showing that reported since, or that has never been shown.
+  public func hasUnseen(_ task: AgentTask) -> Bool {
+    guard let seen = seen[task.id] else { return true }
+    return task.updated > seen
+  }
+
+  /// Whether a card is folded to a pill: every one of its pages is.
+  public func isFolded(_ pages: [AgentTask], now: Date) -> Bool {
+    !pages.isEmpty && pages.allSatisfy { isCollapsed($0, now: now) }
+  }
+
+  /// Folds a card, every page of it.
+  public func fold(_ pages: [AgentTask]) {
+    for task in pages { collapse(task.id) }
+  }
+
+  private func bringForward(_ id: String) {
+    forwardCount += 1
+    broughtForward[id] = forwardCount
   }
 }

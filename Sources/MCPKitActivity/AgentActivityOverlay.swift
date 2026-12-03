@@ -1,17 +1,25 @@
 import SwiftUI
 
 /// What a window draws over its content for the tasks agents report on (agent activity spec
-/// §3): the task updated last as a card, the others as pills under it. Never takes the focus.
+/// §3): one card, a page per task, or a pill once every task on it has folded. Never takes the
+/// focus.
 ///
 /// The app places it, as an overlay or in a stack it already has in a corner, and says which
-/// tasks are this window's with `matches`. The card is the newest of them the person has not
-/// folded. Draws nothing while the store's `isShown` is false (the person turned reports off)
-/// or no task matches. Mentions resolve through the store's `resolver`.
+/// tasks are this window's with `matches`. The pages run in the order the tasks started, and
+/// the card stays on the page it shows while the others report: it moves when the person
+/// swipes, presses a chevron or picks a task in the toolbar's list, when a task fails, and for
+/// a task starting while nothing else is under way. A page that reported since the person last
+/// saw it puts a dot on the chevron towards it. Draws nothing while the store's `isShown` is
+/// false (the person turned reports off) or no task matches. Mentions resolve through the
+/// store's `resolver`.
 public struct AgentActivityOverlay: View {
   private let store: AgentActivityStore
   private let matches: (AgentTask) -> Bool
 
-  /// The most pills drawn under the card; older tasks are in the toolbar's list.
+  /// Which way the last turn went, for the page to slide in from that side.
+  @State private var turnedForward = true
+
+  @available(*, deprecated, message: "The card's tasks are pages now; there are no pills under it.")
   public static let maximumPills = 3
 
   public init(store: AgentActivityStore, matches: @escaping (AgentTask) -> Bool) {
@@ -20,41 +28,80 @@ public struct AgentActivityOverlay: View {
   }
 
   public var body: some View {
-    let tasks = store.visibleTasks(matching: matches)
-    if !tasks.isEmpty {
+    let pages = store.pages(matching: matches)
+    if let current = store.current(in: pages) {
       // Ticks only while a task is drawn: for a working task going quiet and a finished one
       // folding to a pill. The spinner and the bar animate on their own.
       TimelineView(.periodic(from: .now, by: 1)) { context in
-        content(tasks, now: context.date)
+        content(pages, current: current, now: context.date)
       }
     }
   }
 
-  private func content(_ tasks: [AgentTask], now: Date) -> some View {
-    let card = tasks.first { !store.isCollapsed($0, now: now) }
-    let pills = tasks.filter { $0.id != card?.id }.prefix(Self.maximumPills)
-    return VStack(alignment: .trailing, spacing: 6) {
-      if let card {
-        // One card per task: its "Earlier messages" stays with it when another takes its place.
-        AgentTaskCard(task: card, store: store, resolver: store.resolver, now: now)
-          .id(card.id)
-      }
-      ForEach(Array(pills), id: \.id) { task in
-        AgentTaskPill(task: task, now: now) {
-          withAnimation(.snappy) { store.focus(task.id, among: tasks) }
+  private func content(_ pages: [AgentTask], current: AgentTask, now: Date) -> some View {
+    let index = pages.firstIndex { $0.id == current.id } ?? 0
+    return Group {
+      if store.isFolded(pages, now: now) {
+        AgentTaskPill(task: current, others: pages.count - 1, now: now) {
+          withAnimation(.snappy) { store.select(current.id) }
         }
+      } else {
+        AgentTaskCard(
+          task: current, store: store, resolver: store.resolver, now: now,
+          pager: AgentTaskCard.Pager(
+            index: index, count: pages.count,
+            newsBefore: pages[..<index].contains(where: store.hasUnseen),
+            newsAfter: pages[(index + 1)...].contains(where: store.hasUnseen)),
+          turn: { turn(by: $0, from: index, of: pages) },
+          dismiss: { dismiss(at: index, of: pages) },
+          fold: { withAnimation(.snappy) { store.fold(pages) } }
+        )
+        // One card per task: its "Earlier messages" stays with it when another takes its place.
+        .id(current.id)
+        .transition(.push(from: turnedForward ? .trailing : .leading))
       }
     }
-    .animation(.snappy, value: tasks.map(\.id))
+    .animation(.snappy, value: current.id)
+  }
+
+  private func turn(by step: Int, from index: Int, of pages: [AgentTask]) {
+    let target = index + step
+    guard pages.indices.contains(target) else { return }
+    turnedForward = step > 0
+    withAnimation(.snappy) { store.select(pages[target].id) }
+  }
+
+  /// Closes the page shown and shows the next one, or the one before it at the end.
+  private func dismiss(at index: Int, of pages: [AgentTask]) {
+    let neighbour = pages.indices.contains(index + 1) ? index + 1 : index - 1
+    turnedForward = neighbour > index
+    withAnimation(.snappy) {
+      store.dismiss(pages[index].id)
+      if pages.indices.contains(neighbour) { store.select(pages[neighbour].id) }
+    }
   }
 }
 
 /// A task drawn in full: what it is, what is happening, how far along, and what came before.
 struct AgentTaskCard: View {
+  /// Where the card's page is among its window's tasks, and whether those either side said
+  /// something the person has not seen.
+  struct Pager {
+    var index: Int
+    var count: Int
+    var newsBefore: Bool
+    var newsAfter: Bool
+  }
+
   let task: AgentTask
   let store: AgentActivityStore
   let resolver: any AgentMentionResolver
   let now: Date
+  var pager = Pager(index: 0, count: 1, newsBefore: false, newsAfter: false)
+  /// Goes a page forward (1) or back (-1).
+  var turn: (Int) -> Void = { _ in }
+  var dismiss: () -> Void = {}
+  var fold: () -> Void = {}
 
   @State private var showsEarlier = false
 
@@ -68,16 +115,12 @@ struct AgentTaskCard: View {
           .font(.headline)
           .lineLimit(2)
           .frame(maxWidth: .infinity, alignment: .leading)
-        Button {
-          withAnimation(.snappy) { store.collapse(task.id) }
-        } label: {
+        Button(action: fold) {
           Image(systemName: "chevron.up")
         }
         .help(localized("Collapse"))
         .accessibilityLabel(localized("Collapse"))
-        Button {
-          withAnimation(.snappy) { store.dismiss(task.id) }
-        } label: {
+        Button(action: dismiss) {
           Image(systemName: "xmark")
         }
         .help(localized("Dismiss"))
@@ -116,6 +159,8 @@ struct AgentTaskCard: View {
             .foregroundStyle(.secondary)
         }
       }
+
+      if pager.count > 1 { pages }
     }
     .padding(12)
     .frame(width: Self.width, alignment: .leading)
@@ -125,8 +170,55 @@ struct AgentTaskCard: View {
         .strokeBorder(.separator, lineWidth: 0.5)
     )
     .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+    .horizontalSwipe(enabled: pager.count > 1) { turn($0) }
+    .onAppear { store.markSeen(task) }
+    .onChange(of: task.updated) { store.markSeen(task) }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("agentActivity.card")
+    .accessibilityAction(named: Text(verbatim: localized("Next task"))) { turn(1) }
+    .accessibilityAction(named: Text(verbatim: localized("Previous task"))) { turn(-1) }
+  }
+
+  /// "‹ 2 of 3 ›", a dot on a chevron when a page that way has news.
+  private var pages: some View {
+    HStack(spacing: 6) {
+      Spacer(minLength: 0)
+      chevron("chevron.left", label: localized("Previous task"), news: pager.newsBefore) {
+        turn(-1)
+      }
+      .disabled(pager.index == 0)
+      Text(verbatim: localized("\(pager.index + 1) of \(pager.count)"))
+        .font(.caption)
+        .monospacedDigit()
+        .foregroundStyle(.secondary)
+      chevron("chevron.right", label: localized("Next task"), news: pager.newsAfter) {
+        turn(1)
+      }
+      .disabled(pager.index == pager.count - 1)
+    }
+    .buttonStyle(.borderless)
+  }
+
+  private func chevron(
+    _ symbol: String, label: String, news: Bool, action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      Image(systemName: symbol)
+        .font(.caption.weight(.semibold))
+        .frame(width: 18, height: 18)
+        .contentShape(Rectangle())
+        .overlay(alignment: .topTrailing) {
+          if news {
+            Circle()
+              .fill(.tint)
+              .frame(width: 5, height: 5)
+              .accessibilityHidden(true)
+          }
+        }
+    }
+    .help(label)
+    .accessibilityLabel(label)
+    .accessibilityValue(news ? Text(verbatim: localized("New messages")) : Text(verbatim: ""))
   }
 
   /// Every message before the latest, newest first, each with its time.
@@ -154,6 +246,8 @@ struct AgentTaskCard: View {
 /// A task folded: its state, its title and its step, a click from being the card.
 struct AgentTaskPill: View {
   let task: AgentTask
+  /// The card's other pages, counted after the title.
+  var others = 0
   let now: Date
   let open: () -> Void
 
@@ -165,6 +259,11 @@ struct AgentTaskPill: View {
           .lineLimit(1)
         if let progress = task.progress, !task.isFinished {
           Text(verbatim: "\(progress.step)/\(progress.total)")
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+        }
+        if others > 0 {
+          Text(verbatim: "+\(others)")
             .monospacedDigit()
             .foregroundStyle(.secondary)
         }

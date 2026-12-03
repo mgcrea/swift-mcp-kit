@@ -21,9 +21,16 @@ public struct AgentMessageText: View {
   /// read back from the runs rather than from a URL an agent's id would have to be escaped into.
   static let scheme = "x-mcpkit-mention"
 
+  #if os(macOS)
+    /// Where the links were last drawn, for the pointer to turn into a hand over them.
+    @State private var links = LinkFrames()
+    @State private var isOverLink = false
+  #endif
+
   public var body: some View {
     let runs = AgentMessage.parse(message)
-    Text(Self.attributed(runs, task: task, resolver: resolver))
+    let attributed = Self.attributed(runs, task: task, resolver: resolver)
+    text(attributed)
       .environment(
         \.openURL,
         OpenURLAction { url in
@@ -40,6 +47,38 @@ public struct AgentMessageText: View {
           return .handled
         })
   }
+
+  /// The message as one `Text`. On the Mac each link is a piece of its own, marked so the
+  /// renderer can say where it was drawn, and the pointer is a hand over it, as over a link in a
+  /// page: SwiftUI draws a link in `Text` with no cursor of its own and says nowhere where it is.
+  @ViewBuilder private func text(_ attributed: AttributedString) -> some View {
+    #if os(macOS)
+      Self.marked(attributed)
+        .textRenderer(LinkFrameRenderer(frames: links))
+        .onContinuousHover { phase in
+          let over: Bool
+          switch phase {
+          case .active(let point): over = links.contains(point)
+          case .ended: over = false
+          }
+          if over != isOverLink { isOverLink = over }
+        }
+        .pointerStyle(isOverLink ? .link : nil)
+    #else
+      Text(attributed)
+    #endif
+  }
+
+  #if os(macOS)
+    /// `attributed` as a `Text` whose link runs carry `LinkMark`, which only a `Text` modifier
+    /// can set.
+    static func marked(_ attributed: AttributedString) -> Text {
+      attributed.runs.reduce(Text(verbatim: "")) { text, run in
+        let piece = Text(AttributedString(attributed[run.range]))
+        return text + (run.link == nil ? piece : piece.customAttribute(LinkMark()))
+      }
+    }
+  #endif
 
   static func attributed(
     _ runs: [AgentMessage.Run], task: AgentTask, resolver: any AgentMentionResolver
@@ -86,3 +125,38 @@ public struct AgentMessageText: View {
     String(attributed(AgentMessage.parse(message), task: task, resolver: resolver).characters)
   }
 }
+
+#if os(macOS)
+  import Synchronization
+
+  /// A link's run in a marked message.
+  struct LinkMark: TextAttribute {}
+
+  /// The rectangles the links of a message were drawn in, in the text's own coordinates:
+  /// written by the renderer as it draws, read by the hover.
+  final class LinkFrames: Sendable {
+    private let rects = Mutex<[CGRect]>([])
+
+    func set(_ new: [CGRect]) { rects.withLock { $0 = new } }
+
+    func contains(_ point: CGPoint) -> Bool {
+      rects.withLock { $0.contains { $0.contains(point) } }
+    }
+  }
+
+  /// Draws a message as it is, noting where each link went.
+  struct LinkFrameRenderer: TextRenderer {
+    let frames: LinkFrames
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+      var rects: [CGRect] = []
+      for line in layout {
+        for run in line {
+          if run[LinkMark.self] != nil { rects.append(run.typographicBounds.rect) }
+          context.draw(run)
+        }
+      }
+      frames.set(rects)
+    }
+  }
+#endif

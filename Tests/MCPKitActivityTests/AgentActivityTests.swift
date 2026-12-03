@@ -121,17 +121,6 @@ struct AgentActivityStoreTests {
     #expect(store.visibleTasks { $0.target == "t1" }.map(\.id) == ["a"])
   }
 
-  @Test("Focusing a pill folds the window's other tasks")
-  func focus() throws {
-    let store = AgentActivityStore()
-    store.receive(report("a"))
-    store.receive(report("b", at: 1))
-    let shown = store.visibleTasks { _ in true }
-    store.focus("a", among: shown)
-    #expect(store.isCollapsed(try #require(store.task("b")), now: now))
-    #expect(!store.isCollapsed(try #require(store.task("a")), now: now))
-  }
-
   @Test("The receiver hands reports over and says whether they show")
   func receiver() async throws {
     let store = AgentActivityStore()
@@ -166,15 +155,80 @@ struct AgentActivityStoreTests {
     #expect(store.tasks.map(\.id) == ["d", "w2"])
   }
 
-  @Test("Restoring a task makes it the card, however many came after it")
-  func restoreMakesTheCard() throws {
+  @Test("Restoring a task makes it the card's page, however many came after it")
+  func restoreMakesTheCard() {
     let store = AgentActivityStore()
     for index in 0..<6 { store.receive(report("t\(index)", at: Double(index))) }
     store.dismiss("t0")
     store.restore("t0")
-    let shown = store.visibleTasks { _ in true }
-    let card = shown.first { !store.isCollapsed($0, now: now.addingTimeInterval(6)) }
-    #expect(card?.id == "t0")
+    #expect(store.current(in: store.pages { _ in true })?.id == "t0")
+  }
+
+  @Test("Pages run in the order the tasks started, not the order they reported")
+  func pageOrder() {
+    let store = AgentActivityStore()
+    store.receive(report("a"))
+    store.receive(report("b", at: 1))
+    store.receive(report("a", at: 2))
+    #expect(store.pages { _ in true }.map(\.id) == ["a", "b"])
+  }
+
+  @Test("The card stays on its page while another task reports")
+  func cardStaysPut() {
+    let store = AgentActivityStore()
+    store.receive(report("a", target: "t"))
+    store.receive(report("b", target: "t", at: 1))
+    store.receive(report("b", target: "t", at: 2))
+    #expect(store.current(in: store.pages { _ in true })?.id == "a")
+  }
+
+  @Test("A task starting while nothing is under way for its target takes the card")
+  func newTaskWhenIdle() {
+    let store = AgentActivityStore()
+    store.receive(report("a", target: "t"))
+    store.receive(report("a", state: .done, target: "t", at: 1))
+    store.receive(report("other", target: "u", at: 2))
+    store.receive(report("b", target: "t", at: 3))
+    #expect(store.current(in: store.pages { $0.target == "t" })?.id == "b")
+  }
+
+  @Test("A failure comes to the front once")
+  func failureComesForward() {
+    let store = AgentActivityStore()
+    store.receive(report("a"))
+    store.receive(report("b", at: 1))
+    store.receive(report("b", state: .failed, at: 2))
+    #expect(store.current(in: store.pages { _ in true })?.id == "b")
+    store.select("a")
+    store.receive(report("b", state: .failed, at: 3))
+    #expect(store.current(in: store.pages { _ in true })?.id == "a")
+  }
+
+  @Test("A page that reported since it was seen has news; the page shown does not")
+  func news() throws {
+    let store = AgentActivityStore()
+    store.receive(report("a"))
+    store.receive(report("b", at: 1))
+    store.markSeen(try #require(store.task("a")))
+    #expect(!store.hasUnseen(try #require(store.task("a"))))
+    #expect(store.hasUnseen(try #require(store.task("b"))))
+    store.markSeen(try #require(store.task("b")))
+    store.receive(report("b", at: 2))
+    #expect(store.hasUnseen(try #require(store.task("b"))))
+  }
+
+  @Test("The card folds only when every page has")
+  func cardFolding() {
+    let store = AgentActivityStore()
+    store.receive(report("a", state: .done))
+    store.receive(report("b", at: 1))
+    let later = now.addingTimeInterval(60)
+    #expect(!store.isFolded(store.pages { _ in true }, now: later))
+    store.fold(store.pages { _ in true })
+    #expect(store.isFolded(store.pages { _ in true }, now: later))
+    // A page working again unfolds the card.
+    store.receive(report("b", at: 2))
+    #expect(!store.isFolded(store.pages { _ in true }, now: later))
   }
 
 }

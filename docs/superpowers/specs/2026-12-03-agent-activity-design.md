@@ -72,8 +72,9 @@ survive:
 - `mcp:<kind>/<id>`, a thing in the app (`mcp:person/3f2a…`, `mcp:parcel/94033000AB0123`).
   The app registers the kinds it knows through `AgentMentionResolver`, which, for each link,
   answers `.link(label)` (drawn as a link, labelled with the **app's** name for it),
-  `.text(label)` (drawn as plain text: a living person the tree withholds is "a living
-  person", whatever label the agent wrote) or `.unknown` (drawn as the agent's label, plain:
+  `.text(label)` (drawn as plain text, in the app's words: for something the app's own window
+  would not name either. Filiation does not use it for living people, since its window shows
+  them in full; see its spec) or `.unknown` (drawn as the agent's label, plain:
   an id the agent made up links nowhere). A click calls the resolver's `open`.
 - `https:` links, drawn with their host after the label and opened in the browser: an agent
   citing the register page it read is worth a click.
@@ -107,11 +108,19 @@ reach it some other way later (below). `MCPKitUI` depends on it.
     since 14:02"), `done` or `failed`. A task the person folded unfolds when it reports
     working again.
 - `AgentActivityOverlay(store:matches:)`: what a window draws over its content, where the app
-  places it. Of the tasks `matches` accepts (the app's test: this window's target), the newest
-  the person has not folded is a card, and up to three others are pills under it. A card holds the
-  title, the latest message, the progress bar or spinner, the step count, a disclosure for
-  earlier messages, and a close button. It collapses to a pill five seconds after `done`,
-  unless the person expanded it; `failed` stays open until closed.
+  places it. The tasks `matches` accepts (the app's test: this window's target) are the pages
+  of one card, in the order they started (`pages(matching:)`). A card holds the title, the
+  latest message, the progress bar or spinner, the step count, a disclosure for earlier
+  messages, a close button, and with several pages "‹ 2 of 3 ›". The page shown
+  (`current(in:)`) changes only when the person swipes sideways on it (two fingers on a
+  trackpad, a finger on a touch screen), presses a chevron or picks a row of the toolbar's list
+  (`select(_:)`), when a task fails, and for a task starting while nothing else is under way
+  for its target: two agents reporting at once never flip the card under the reader
+  (1.12.1). A page that reported since the person last had it on screen puts a dot on the
+  chevron towards it (`hasUnseen(_:)`). Closing a page shows the next. The card folds to a
+  pill, "+2" for its other pages, when every page has: five seconds after `done` unless the
+  person expanded it, or by its fold button; `failed` stays open until closed. On the Mac the
+  pointer is a hand over a link in a message (1.12.1).
 - `AgentActivityList(store:)`: the tasks as rows, for a popover; a row restores its task.
 - `AgentActivityToggle(isOn:)`: the settings row, "Show what agents report", with the
   footnote saying what it does. Each app stores the preference itself.
