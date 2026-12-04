@@ -56,7 +56,7 @@ listening socket, so it needs its own home rather than a version of that one whi
 gained a network dependency. Same reasoning that produced
 [`swift-cloudflare-kit`](https://github.com/mgcrea/swift-cloudflare-kit).
 
-## The five products
+## The six products
 
 | | |
 | --- | --- |
@@ -65,6 +65,7 @@ gained a network dependency. Same reasoning that produced
 | `MCPKitActivity` | What agents say they are doing: `AgentActivityStore`, the card a window draws (`AgentActivityOverlay`), the toolbar's list and the settings row. SwiftUI and `MCPKit` only, so it builds for iOS. See [Agent activity](#agent-activity). |
 | `MCPKitUI` | The settings panel every consuming app otherwise builds again, a row per MCP client with Configure and Remove, `BastionRow`, and a toolbar button with a status light. |
 | `MCPKitWiring` | Writing the server into the MCP clients installed on this Mac (the nine in `WiringClient.catalog`, over HTTP or a stdio bridge) so nobody pastes a token into a config by hand. |
+| `MCPKitSandbox` | The folders a sandboxed Mac app lets agents reach, kept as security-scoped bookmarks, and every check a path goes through before a byte is read or written. macOS only, Foundation and Darwin. See [Granted folders](#granted-folders). |
 
 ## Agent activity
 
@@ -413,6 +414,48 @@ Adding a string means adding its French, German, Italian and Spanish in the same
 catalog by script, Python's `json.dumps(d, indent=2, separators=(',', ': '), ensure_ascii=False,
 sort_keys=True)` plus a final newline reproduces these files byte for byte (checked 2026-12-03).
 The `' : '` separator Xcode writes in the apps' own catalogs rewrites every line here.
+
+## Granted folders
+
+A sandboxed app reads only what the person handed it, so an agent's path is a file it cannot
+open. `MCPSandboxFolders` is a list of folders the person chose in Settings › MCP Server, each
+kept as an app-scoped security-scoped bookmark under the app's own defaults key. A path is
+reached only when it lies inside one of them once `..` and every symbolic link are resolved.
+
+```swift
+static let exports = MCPSandboxFolders(key: "mcpExportFolders", formerKey: "mcpExportFolder",
+                                       access: .readWrite)
+
+try exports.grant(panelURL)                       // the pane's Add
+exports.granted                                   // the pane's rows, path and bookmark
+let data = exports.read(path, limit: 10 << 20)    // Result<Data, MCPSandboxRefusal>
+exports.write([(path, pdf)], replacing: overwrite, name: { $0.hasSuffix(".pdf") ? $0 : nil })
+```
+
+- One list per purpose. Read-only or read-write is fixed when the bookmark is made, so an app
+  with an images grant and a documents grant keeps two. A purpose that should hold one folder
+  is still a list whose pane offers no Add once it has one.
+- `formerKey` carries a single bookmark kept before the list into it.
+- `~/` is the person's home from `getpwuid_r`, never the container. A control character makes
+  no path, so a NUL cannot cut the system's C string short.
+- `..` is folded in the words before the disk is asked, so a file outside is never said to
+  exist or not. Both a folder's path and its `realpath` count (`/tmp`, `/private/tmp`).
+  Inside is strictly inside, component by component: `~/Recherches2` is not in `~/Recherches`.
+- Nested grants both stay; a refusal names the innermost.
+- A stale bookmark is made again when a tool resolves it, never while the pane draws.
+- A read opens with `O_NOFOLLOW | O_NONBLOCK`, then checks `fstat` and `F_GETPATH` before a
+  byte is read, so a pipe or a folder swapped in for a link after the check is refused.
+- A write resolves the parent, makes no folder, replaces only a plain file and only when asked,
+  and lands through a hidden file and `renamex_np`, every file of a call or none.
+- `withAccess { scope in … }` opens every folder's scope for one call. `openSession()` keeps
+  them open past it, for a send or an import that outlives the tool call; `refresh()` it after
+  the pane's Remove.
+
+What a file may be is the app's: its extensions (the `name` rule), its caps (`limit`), a
+package not to write into (checked on the `Destination` answered). `MCPSandboxRefusal` is a
+case per check, and `sentence(for:_:)` words it for the agent in English with the app's name
+and its settings path (`MCPSandboxWording`). That sentence is part of the security surface:
+it is what tells an agent to ask the person rather than look for another way in.
 
 ## Requirements
 

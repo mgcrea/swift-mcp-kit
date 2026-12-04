@@ -3,7 +3,7 @@ import PackageDescription
 
 // An MCP server that runs *inside* a Mac or iOS app, on the loopback interface.
 //
-// Four products, deliberately split, on the same rule `swift-support-kit` splits by:
+// Six products, deliberately split, on the same rule `swift-support-kit` splits by:
 //
 //   MCPKit           The protocol. Foundation only — no sockets, no SwiftUI, no Security.
 //                    Every rule in the specification is a pure function over a frame here,
@@ -15,6 +15,13 @@ import PackageDescription
 //   MCPKitWiring     Writing the server into the MCP clients on this Mac: their config
 //                    files, merged or spliced so nothing else in them moves. It depends on
 //                    nothing here, because it never talks to the server — it describes one.
+//   MCPKitSandbox    The folders a sandboxed Mac app lets agents reach: the person's grants,
+//                    kept as security-scoped bookmarks, and every check an agent's path goes
+//                    through before a byte is read or written. Foundation and Darwin only,
+//                    macOS only, no actor: the tools reach files off the main actor, and the
+//                    checks are tested without a view. Each app keeps its own rules of what
+//                    a file may be (an extension, a cap); where a path leads is decided here,
+//                    once, because six copies of it had already drifted apart.
 //
 // Why this is not part of `swift-support-kit`: that package CANNOT open a connection, and
 // that is a requirement rather than a coincidence — it is what keeps the consuming apps'
@@ -48,6 +55,7 @@ let package = Package(
     .library(name: "MCPKitActivity", targets: ["MCPKitActivity"]),
     .library(name: "MCPKitUI", targets: ["MCPKitUI"]),
     .library(name: "MCPKitWiring", targets: ["MCPKitWiring"]),
+    .library(name: "MCPKitSandbox", targets: ["MCPKitSandbox"]),
   ],
   targets: [
     .target(name: "MCPKit"),
@@ -65,9 +73,13 @@ let package = Package(
       resources: [.process("Resources")]
     ),
     .target(name: "MCPKitWiring"),
+    .target(name: "MCPKitSandbox"),
     .testTarget(name: "MCPKitTests", dependencies: ["MCPKit"]),
     .testTarget(name: "MCPKitLoopbackTests", dependencies: ["MCPKitLoopback"]),
     .testTarget(name: "MCPKitWiringTests", dependencies: ["MCPKitWiring"]),
+    // Real folders, links, pipes and bookmarks in a scratch folder, the grants in a defaults
+    // suite of the test's own.
+    .testTarget(name: "MCPKitSandboxTests", dependencies: ["MCPKitSandbox"]),
     .testTarget(name: "MCPKitActivityTests", dependencies: ["MCPKitActivity", "MCPKit"]),
     // The client-wiring controller's policy, against config files in a scratch folder. No view
     // is drawn: what a row shows is a function of `status(of:)`, which is what this tests.
