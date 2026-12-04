@@ -75,38 +75,46 @@
       if let formerKey { defaults.removeObject(forKey: formerKey) }
     }
 
+    /// Held across every read-modify-write of a list, in every instance: a tool refreshing a
+    /// stale bookmark off the main actor while the pane removes a folder would otherwise save
+    /// the list it read, and grant the removed folder again.
+    private static let listLock = NSLock()
+
+    private func change(_ body: ([Data]) -> [Data]) {
+      Self.listLock.withLock { save(body(bookmarks)) }
+    }
+
     /// `folder`, as the open panel handed it over, added to the list; granted again in place
     /// of itself when it is there already. The bookmark is made inside the folder's security
     /// scope, which a panel's URL holds only while it is used.
     public func grant(_ folder: URL) throws {
       let data = try bookmark(for: folder)
       let path = folder.standardizedFileURL.path
-      var list = bookmarks.filter { Self.resolve($0)?.url.standardizedFileURL.path != path }
-      list.append(data)
-      save(list)
+      change { list in
+        list.filter { Self.resolve($0)?.url.standardizedFileURL.path != path } + [data]
+      }
     }
 
     /// A grant taken back: a row's Remove in the pane.
-    public func revoke(_ bookmark: Data) { save(bookmarks.filter { $0 != bookmark }) }
+    public func revoke(_ bookmark: Data) { change { $0.filter { $0 != bookmark } } }
 
     /// Every grant taken back.
-    public func revokeAll() { save([]) }
+    public func revokeAll() { change { _ in [] } }
 
     /// The granted folders that still resolve, in the order granted. A stale bookmark (the
-    /// folder moved or renamed) is made again where it now is, unless `refreshing` is off.
+    /// folder moved or renamed) is made again where it now is, unless `refreshing` is off,
+    /// and put in place of the stale one only if that one is still in the list when saved.
     public func folders(refreshing: Bool = true) -> [URL] {
-      var list = bookmarks
-      var changed = false
       var urls: [URL] = []
-      for (index, bookmark) in list.enumerated() {
+      var renewed: [Data: Data] = [:]
+      for bookmark in bookmarks {
         guard let (url, stale) = Self.resolve(bookmark) else { continue }
         urls.append(url)
         if stale, refreshing, let fresh = try? self.bookmark(for: url) {
-          list[index] = fresh
-          changed = true
+          renewed[bookmark] = fresh
         }
       }
-      if changed { save(list) }
+      if !renewed.isEmpty { change { $0.map { renewed[$0] ?? $0 } } }
       return urls
     }
 
@@ -151,6 +159,12 @@
     /// The bytes of the file at `path`, checked as `MCPSandboxScope.read(_:limit:)` says.
     public func read(_ path: String, limit: Int) -> Result<Data, MCPSandboxRefusal> {
       withAccess { $0.read(path, limit: limit) }
+    }
+
+    /// The file at `path` opened for reading, checked as `MCPSandboxScope.open(_:)` says. The
+    /// folders' scope closes when this returns; a file already open stays readable.
+    public func open(_ path: String) -> Result<MCPSandboxScope.Opened, MCPSandboxRefusal> {
+      withAccess { $0.open(path) }
     }
 
     /// `files` written, checked as `MCPSandboxScope.write(_:replacing:name:)` says.

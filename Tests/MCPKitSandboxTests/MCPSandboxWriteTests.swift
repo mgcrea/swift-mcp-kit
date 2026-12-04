@@ -45,8 +45,14 @@
       #expect(write(scratch, [path(scratch, "a.pdf")]) == .failure(.noFolder))
       let reading = try Scratch(access: .read)
       defer { reading.remove() }
+      try reading.grants.grant(reading.sibling)
+      let sibling = try #require(
+        reading.grants.folders().map(MCPSandboxFolders.shownPath).first { $0.hasSuffix("2") })
       #expect(
-        write(reading, [path(reading, "a.pdf")]) == .failure(.notWritable(folder: reading.shown)))
+        write(reading, [path(reading, "a.pdf", in: reading.sibling)])
+          == .failure(.notWritable(folder: sibling)))
+      #expect(write(reading, []) == .success([]))
+      #expect(write(scratch, []) == .failure(.noFolder))
       #expect(!FileManager.default.fileExists(atPath: path(reading, "a.pdf")))
     }
 
@@ -75,6 +81,10 @@
       }
       #expect(found.url.lastPathComponent == "Chaise.maquette")
       #expect(MCPSandboxFolders.shownPath(found.folder) == scratch.shown)
+      // The root is the granted folder once resolved (`/var` being `/private/var`), so what
+      // lies between it and the parent is the app's to measure.
+      #expect(.path(found.root) == MCPSandboxFolders.realPath(scratch.folder.path))
+      #expect(found.url.deletingLastPathComponent().path == found.root)
     }
 
     /// A folder inside that is a link to one outside resolves outside, and is refused; a

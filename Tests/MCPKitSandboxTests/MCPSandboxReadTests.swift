@@ -187,6 +187,24 @@
       #expect(found.folder == scratch.shown)
     }
 
+    /// `open(_:)` hands over the file streamed: readable after the folders' scope closed, its
+    /// size as opened; a pipe and a folder never opened.
+    @Test func aFileIsOpenedForStreaming() throws {
+      let scratch = try Scratch()
+      defer { scratch.remove() }
+      try scratch.write(Self.json, "Recherches/batch.json")
+      let base = scratch.folder.path
+      #expect(mkfifo(base + "/pipe", 0o600) == 0)
+      let opened = try scratch.grants.open(base + "/batch.json").get()
+      defer { try? opened.handle.close() }
+      #expect(opened.size == Int64(Self.json.count))
+      #expect(try opened.handle.readToEnd() == Self.json)
+      #expect(scratch.grants.open(base + "/pipe").map(\.size) == .failure(.notAFile))
+      #expect(
+        scratch.grants.open(scratch.root.path + "/x").map(\.size)
+          == .failure(.outside(folders: [scratch.shown])))
+    }
+
     /// `~/` is the person's home, not the sandbox's container; `~` alone, `~name/`, a relative
     /// path, an empty one and one holding a control character are no path.
     @Test func aTildeIsThePersonsHome() throws {

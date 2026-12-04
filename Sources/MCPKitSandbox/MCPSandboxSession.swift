@@ -31,21 +31,24 @@
     }
 
     /// The list read again: a folder granted since is opened, one removed since is closed.
+    /// A folder whose scope did not open is tried again. Two bookmarks of one folder open it
+    /// once.
     public func refresh() {
-      let current = grants.folders()
       lock.withLock {
         guard !closed else { return }
-        let paths = current.map { $0.standardizedFileURL.path }
-        for kept in open where kept.started && !paths.contains(kept.path) {
-          kept.url.stopAccessingSecurityScopedResource()
-        }
+        let current = grants.folders()
         var next: [(path: String, url: URL, started: Bool)] = []
-        for (path, url) in zip(paths, current) {
-          if let already = open.first(where: { $0.path == path }) {
-            next.append(already)
+        for url in current {
+          let path = url.standardizedFileURL.path
+          guard !next.contains(where: { $0.path == path }) else { continue }
+          if let kept = open.first(where: { $0.path == path }), kept.started {
+            next.append(kept)
           } else {
             next.append((path, url, url.startAccessingSecurityScopedResource()))
           }
+        }
+        for kept in open where kept.started && !next.contains(where: { $0.path == kept.path }) {
+          kept.url.stopAccessingSecurityScopedResource()
         }
         open = next
       }

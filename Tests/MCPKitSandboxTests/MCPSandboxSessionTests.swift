@@ -37,6 +37,36 @@
       #expect(session.scope.folders.isEmpty)
     }
 
+    /// A revoke made while another copy of the grants refreshes a stale bookmark stays made:
+    /// the refresh puts a renewed bookmark only in place of one still listed.
+    @Test func aRefreshNeverBringsBackARemovedFolder() throws {
+      let scratch = try Scratch()
+      defer { scratch.remove() }
+      try scratch.grants.grant(scratch.sibling)
+      let moved = scratch.root.appending(path: "Moved")
+      try FileManager.default.moveItem(at: scratch.folder, to: moved)
+      let stale = try #require(scratch.grants.bookmarks.first)
+      scratch.grants.revoke(stale)
+      // As a tool would, holding the list it read before the revoke.
+      _ = scratch.grants.folders()
+      #expect(scratch.grants.bookmarks.count == 1)
+      #expect(
+        scratch.grants.granted.map(\.path).allSatisfy { $0?.hasSuffix("/Recherches2") == true })
+    }
+
+    /// Two bookmarks of one folder open it once, and a refresh keeps it open once.
+    @Test func aFolderListedTwiceIsOpenedOnce() throws {
+      let scratch = try Scratch()
+      defer { scratch.remove() }
+      let one = try #require(scratch.grants.bookmarks.first)
+      scratch.grants.defaults.set([one, one], forKey: "folders")
+      let session = scratch.grants.openSession()
+      #expect(session.scope.folders.count == 1)
+      session.refresh()
+      #expect(session.scope.folders.count == 1)
+      session.close()
+    }
+
     static let wording = MCPSandboxWording(
       app: "Calque", purpose: "granted for exports", settings: "Settings › MCP Server › Exports",
       replaceHint: "pass overwrite true to replace it, or give another name")

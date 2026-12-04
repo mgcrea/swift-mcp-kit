@@ -429,7 +429,8 @@ static let exports = MCPSandboxFolders(key: "mcpExportFolders", formerKey: "mcpE
 try exports.grant(panelURL)                       // the pane's Add
 exports.granted                                   // the pane's rows, path and bookmark
 let data = exports.read(path, limit: 10 << 20)    // Result<Data, MCPSandboxRefusal>
-exports.write([(path, pdf)], replacing: overwrite, name: { $0.hasSuffix(".pdf") ? $0 : nil })
+exports.write([(path, pdf)], replacing: overwrite,
+              name: { ($0 as NSString).pathExtension.lowercased() == "pdf" ? $0 : nil })
 ```
 
 - One list per purpose. Read-only or read-write is fixed when the bookmark is made, so an app
@@ -445,6 +446,8 @@ exports.write([(path, pdf)], replacing: overwrite, name: { $0.hasSuffix(".pdf") 
 - A stale bookmark is made again when a tool resolves it, never while the pane draws.
 - A read opens with `O_NOFOLLOW | O_NONBLOCK`, then checks `fstat` and `F_GETPATH` before a
   byte is read, so a pipe or a folder swapped in for a link after the check is refused.
+- A write resolves the parent by path, as the copies it replaces did: a folder swapped for a
+  link between the check and the write is followed (a later `openat` could close that).
 - A write resolves the parent, makes no folder, replaces only a plain file and only when asked,
   and lands through a hidden file and `renamex_np`, every file of a call or none.
 - `withAccess { scope in … }` opens every folder's scope for one call. `openSession()` keeps
@@ -452,7 +455,9 @@ exports.write([(path, pdf)], replacing: overwrite, name: { $0.hasSuffix(".pdf") 
   the pane's Remove.
 
 What a file may be is the app's: its extensions (the `name` rule), its caps (`limit`), a
-package not to write into (checked on the `Destination` answered). `MCPSandboxRefusal` is a
+package not to write into (checked on the `Destination` answered, whose `root` is where the
+granted folder begins once resolved). `open(_:)` hands over a checked `FileHandle` for a file
+streamed rather than read whole. `MCPSandboxRefusal` is a
 case per check, and `sentence(for:_:)` words it for the agent in English with the app's name
 and its settings path (`MCPSandboxWording`). That sentence is part of the security surface:
 it is what tells an agent to ask the person rather than look for another way in.
