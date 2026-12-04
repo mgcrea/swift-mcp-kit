@@ -78,6 +78,21 @@
     }
   }
 
+  /// A write refused, and which of its files it was about: the path as the agent gave it.
+  public struct MCPSandboxWriteRefusal: Error, Sendable, Hashable {
+    public let refusal: MCPSandboxRefusal
+    public let path: String
+
+    public init(refusal: MCPSandboxRefusal, path: String) {
+      self.refusal = refusal
+      self.path = path
+    }
+
+    public func sentence(_ wording: MCPSandboxWording) -> String {
+      refusal.sentence(for: path, wording)
+    }
+  }
+
   /// What a refusal's sentence says of the app and the grant.
   public struct MCPSandboxWording: Sendable, Hashable {
     /// The app's name: "Calque".

@@ -157,7 +157,7 @@
     public func write(
       _ files: [(path: String, data: Data)], replacing: Bool,
       name: (String) -> String? = { $0 }
-    ) -> Result<[String], MCPSandboxRefusal> {
+    ) -> Result<[String], MCPSandboxWriteRefusal> {
       withAccess { $0.write(files, replacing: replacing, name: name) }
     }
 

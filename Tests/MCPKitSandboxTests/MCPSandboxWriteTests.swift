@@ -18,7 +18,8 @@
       _ scratch: Scratch, _ paths: [String], replacing: Bool = false
     ) -> Result<[String], MCPSandboxRefusal> {
       scratch.grants.write(
-        paths.map { ($0, Data($0.utf8)) }, replacing: replacing, name: Self.exportName)
+        paths.map { ($0, Data($0.utf8)) }, replacing: replacing, name: Self.exportName
+      ).mapError(\.refusal)
     }
 
     private func path(_ scratch: Scratch, _ name: String, in url: URL? = nil) -> String {
@@ -108,6 +109,16 @@
       #expect(write(scratch, [path(scratch, "link.pdf")], replacing: true) == .failure(.exists))
       #expect(
         !FileManager.default.fileExists(atPath: path(scratch, "target.pdf", in: scratch.sibling)))
+    }
+
+    /// A refusal names the file it is about, as the agent gave it.
+    @Test func aRefusalNamesItsFile() throws {
+      let scratch = try Scratch(access: .readWrite)
+      defer { scratch.remove() }
+      let files = [path(scratch, "a.pdf"), path(scratch, "b.svg")]
+      let refused = scratch.grants.write(
+        files.map { ($0, Data()) }, replacing: false, name: Self.exportName)
+      #expect(refused == .failure(MCPSandboxWriteRefusal(refusal: .badName, path: files[1])))
     }
 
     /// Several pages, one already there: refused before any is written, no hidden file left.

@@ -185,16 +185,17 @@
     /// then each is renamed onto it (`renamex_np`, exclusively unless `replacing`), so a reader
     /// never sees half a file; a failure part way takes back the hidden files and, writing new
     /// names, the files this call already put in place. Answers the paths as the refusals
-    /// name them.
+    /// name them; a refusal says which of `files` it is about, by the path as given.
     public func write(
       _ files: [(path: String, data: Data)], replacing: Bool,
       name rule: (String) -> String? = { $0 }
-    ) -> Result<[String], MCPSandboxRefusal> {
+    ) -> Result<[String], MCPSandboxWriteRefusal> {
       var destinations: [URL] = []
       for file in files {
         switch destination(for: file.path, replacing: replacing, name: rule) {
         case .success(let found): destinations.append(found.url)
-        case .failure(let refusal): return .failure(refusal)
+        case .failure(let refusal):
+          return .failure(MCPSandboxWriteRefusal(refusal: refusal, path: file.path))
         }
       }
       var temporaries: [URL] = []
@@ -207,18 +208,27 @@
           try file.data.write(to: temporary, options: .withoutOverwriting)
         } catch {
           return .failure(
-            .failed(name: destination.lastPathComponent, reason: error.localizedDescription))
+            MCPSandboxWriteRefusal(
+              refusal: .failed(
+                name: destination.lastPathComponent, reason: error.localizedDescription),
+              path: file.path))
         }
       }
       var placed: [URL] = []
-      for (temporary, destination) in zip(temporaries, destinations) {
+      for (index, (temporary, destination)) in zip(temporaries, destinations).enumerated() {
+        let path = files[index].path
         let flags: UInt32 = replacing ? 0 : UInt32(RENAME_EXCL)
         guard renamex_np(temporary.path, destination.path, flags) == 0 else {
           let code = errno
           if !replacing { for url in placed { unlink(url.path) } }
-          if code == EEXIST { return .failure(.exists) }
+          if code == EEXIST {
+            return .failure(MCPSandboxWriteRefusal(refusal: .exists, path: path))
+          }
           return .failure(
-            .failed(name: destination.lastPathComponent, reason: String(cString: strerror(code))))
+            MCPSandboxWriteRefusal(
+              refusal: .failed(
+                name: destination.lastPathComponent, reason: String(cString: strerror(code))),
+              path: path))
         }
         placed.append(destination)
       }
