@@ -147,17 +147,19 @@
           unavailable()
         }
         Divider()
-        HStack {
-          if let guide {
-            Button {
-              isPresented = false
-              // One hop later, once the popover has gone.
-              Task { @MainActor in guide.action() }
-            } label: {
-              guide.title
-            }
-            .accessibilityIdentifier("toolbar.mcp.guide")
+        // A row of its own: beside the footer's button its title was cut ("Research with an
+        // Ag…", Filiation, 2026-12-09).
+        if let guide {
+          Button {
+            isPresented = false
+            // One hop later, once the popover has gone.
+            Task { @MainActor in guide.action() }
+          } label: {
+            guide.title.frame(maxWidth: .infinity)
           }
+          .accessibilityIdentifier("toolbar.mcp.guide")
+        }
+        HStack {
           Spacer()
           Button {
             isPresented = false
