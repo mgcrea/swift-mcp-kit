@@ -374,6 +374,39 @@ MCPToolbarButton(
 }
 ```
 
+### A first task with an agent
+
+A server that is on and configured still leaves the person with nothing to ask. `MCPGuideSheet`
+is one page of four steps: turn the server on, choose what the agent may see (the app's own
+`access` view), connect a client (the app's `setup`, as in the popover, with a line that turns
+from "Waiting for an agent…" to "Claude Code connected" once a request is served), and copy one
+of the app's `MCPStarter` prompts. It turns no switch by itself; a starter that needs writes
+offers the write switch beside it. `.guide(_:action:)` on `MCPToolbarButton` adds a button to
+the popover that opens it:
+
+```swift
+MCPToolbarButton(/* … */)
+  .guide(Text("Research with an Agent…")) { isShowingGuide = true }
+
+MCPGuideSheet(
+  title: Text("Research with an Agent"), isAvailable: pro.isPro, isEnabled: $isEnabled,
+  allowsWrites: $allowsWrites, state: mcp.state, activity: mcp.activity,
+  starters: [MCPStarter(id: "gaps", title: "Find what is missing", detail: "Changes nothing.",
+    prompt: "In Filiation, …")]
+) { port in
+  MCPCopySetup(/* … */)
+} access: {
+  Picker("Living people", selection: $policy) { /* … */ }
+} unavailable: {
+  Text("The MCP server comes with Pro.")
+}
+```
+
+The connected line names the client from `MCPActivity.lastClient`, the name it gave of itself,
+which only `record(_ entry: AuditEntry, at:)` keeps: record the whole entry, not its kind. A
+client of the handshake era gives its name in `initialize` alone, so a call that names nobody
+leaves the last name as it was.
+
 ## Localization
 
 `MCPKitUI` and `MCPKitActivity` ship their own strings in English, French, German, Italian and
