@@ -121,6 +121,43 @@ struct ServerStatusTests {
     #expect(activity.lastTool == "app_edit")
   }
 
+  @Test("The client's name is kept through calls that give none, and a refusal names nobody")
+  func lastClient() {
+    func named(_ client: String?, _ method: String, _ outcome: AuditOutcome = .served)
+      -> AuditEntry
+    {
+      AuditEntry(
+        method: method, name: nil, client: nil, declaredClient: client, protocolVersion: nil,
+        outcome: outcome, durationMs: 1)
+    }
+    var activity = MCPActivity()
+    activity.record(named("intruder", "initialize", .refused(httpStatus: 401)), at: now)
+    #expect(activity.lastClient == nil)
+    activity.record(named("claude-code", "initialize"), at: now)
+    #expect(activity.lastClient == "claude-code")
+    activity.record(named(nil, "tools/call"), at: now.addingTimeInterval(1))
+    activity.record(named("", "tools/call"), at: now.addingTimeInterval(2))
+    #expect(activity.lastClient == "claude-code")
+    activity.record(named("codex", "initialize"), at: now.addingTimeInterval(3))
+    #expect(activity.lastClient == "codex")
+  }
+
+  @Test("A guide hears nothing while nothing listens, then waits, then names the client")
+  func connection() {
+    var activity = MCPActivity()
+    #expect(MCPConnection(state: .stopped, activity: activity) == .notListening)
+    #expect(MCPConnection(state: .running(port: 8790), activity: activity) == .waiting)
+    activity.record(.served, at: now)
+    #expect(
+      MCPConnection(state: .running(port: 8790), activity: activity)
+        == .connected(client: nil))
+    activity.lastClient = "claude-code"
+    #expect(
+      MCPConnection(state: .running(port: 8790), activity: activity)
+        == .connected(client: "claude-code"))
+    #expect(MCPConnection(state: .failed("in use"), activity: activity) == .notListening)
+  }
+
   @Test("A refused request names no tool")
   func refusedNamesNoTool() {
     var activity = MCPActivity()

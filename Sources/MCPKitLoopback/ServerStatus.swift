@@ -13,11 +13,19 @@ public struct MCPActivity: Equatable, Sendable {
   /// The tool the last served request called, from the audit entry's `name`: a name, never an
   /// argument. App-wide, as the listener is: it says what an agent last did, not where.
   public var lastTool: String?
+  /// The name the last served client gave of itself (`AuditEntry.declaredClient`): "claude-code",
+  /// say. Self-reported, so for display only. A client of the handshake era says it once, in
+  /// `initialize`, and not with each call, so a request that names nobody leaves it as it was.
+  public var lastClient: String?
 
-  public init(lastServed: Date? = nil, lastTurnedAway: Date? = nil, lastTool: String? = nil) {
+  public init(
+    lastServed: Date? = nil, lastTurnedAway: Date? = nil, lastTool: String? = nil,
+    lastClient: String? = nil
+  ) {
     self.lastServed = lastServed
     self.lastTurnedAway = lastTurnedAway
     self.lastTool = lastTool
+    self.lastClient = lastClient
   }
 
   public enum Kind: Equatable, Sendable {
@@ -53,6 +61,9 @@ public struct MCPActivity: Equatable, Sendable {
     record(kind, at: date)
     if kind == .served, entry.method == "tools/call", let name = entry.name {
       lastTool = name
+    }
+    if kind == .served, let client = entry.declaredClient, !client.isEmpty {
+      lastClient = client
     }
   }
 }

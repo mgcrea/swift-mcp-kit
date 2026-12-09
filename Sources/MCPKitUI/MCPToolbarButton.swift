@@ -34,6 +34,7 @@
     private let setup: (Int) -> Setup
     private let unavailable: () -> Unavailable
     private let statusView: (MCPStatus) -> AnyView
+    private var guide: (title: Text, action: () -> Void)?
 
     @State private var isPresented = false
     /// The tasks agents report on, listed in the popover when the app puts its store in the
@@ -147,6 +148,16 @@
         }
         Divider()
         HStack {
+          if let guide {
+            Button {
+              isPresented = false
+              // One hop later, once the popover has gone.
+              Task { @MainActor in guide.action() }
+            } label: {
+              guide.title
+            }
+            .accessibilityIdentifier("toolbar.mcp.guide")
+          }
           Spacer()
           Button {
             isPresented = false
@@ -163,6 +174,17 @@
       }
       .padding(16)
       .frame(width: 340)
+    }
+  }
+
+  extension MCPToolbarButton {
+    /// With a button in the popover, above its footer, that opens the app's guide
+    /// (`MCPGuideSheet`): the popover closes first, since a sheet presented while a popover is
+    /// still up is often dropped. `title` is the app's, such as "Research with an Agent…".
+    public func guide(_ title: Text, action: @escaping () -> Void) -> Self {
+      var copy = self
+      copy.guide = (title, action)
+      return copy
     }
   }
 

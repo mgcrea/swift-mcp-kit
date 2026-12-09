@@ -31,6 +31,36 @@
         }
       }
     },
+    "%@ connected": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ verbunden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ conectado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ connecté"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ connesso"
+          }
+        }
+      }
+    },
     "%@ has no token to write, because the Keychain refused it.": {
       "extractionState": "manual",
       "generatesSymbol": false,
@@ -211,6 +241,36 @@
         }
       }
     },
+    "An agent is connected": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Agent ist verbunden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hay un agente conectado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un agent est connecté"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un agente è collegato"
+          }
+        }
+      }
+    },
     "An agent is using the MCP server": {
       "extractionState": "manual",
       "generatesSymbol": false,
@@ -361,6 +421,36 @@
         }
       }
     },
+    "Ask for something": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bitte um etwas"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pide algo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demandez quelque chose"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiedi qualcosa"
+          }
+        }
+      }
+    },
     "Bastion is a menu bar app that stands in front of your MCP servers: the tokens in your Keychain instead of in every client's config, every call logged, and writes behind a switch of its own.": {
       "extractionState": "manual",
       "generatesSymbol": false,
@@ -417,6 +507,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Annulla"
+          }
+        }
+      }
+    },
+    "Choose what the agent may see": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle, was der Agent sehen darf"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige lo que el agente puede ver"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez ce que l’agent peut voir"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli cosa può vedere l’agente"
           }
         }
       }
@@ -511,6 +631,36 @@
         }
       }
     },
+    "Connect your agent": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinde deinen Agenten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conecta tu agente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connectez votre agent"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collega il tuo agente"
+          }
+        }
+      }
+    },
     "Copied": {
       "extractionState": "manual",
       "generatesSymbol": false,
@@ -601,6 +751,36 @@
         }
       }
     },
+    "Copy Prompt": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prompt kopieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar la petición"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier la demande"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copia il prompt"
+          }
+        }
+      }
+    },
     "Copy the configuration for %@, with its token": {
       "extractionState": "manual",
       "generatesSymbol": false,
@@ -657,6 +837,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Impossibile modificare %@"
+          }
+        }
+      }
+    },
+    "Done": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fertig"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fine"
           }
         }
       }
@@ -1771,6 +1981,36 @@
         }
       }
     },
+    "The app brings no model: the agent is your own, on your own subscription.": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die App bringt kein Modell mit: Der Agent ist dein eigener, mit deinem eigenen Abo."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La app no incluye ningún modelo: el agente es el tuyo, con tu propia suscripción."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’app n’apporte aucun modèle : l’agent est le vôtre, sur votre propre abonnement."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’app non include alcun modello: l’agente è il tuo, con il tuo abbonamento."
+          }
+        }
+      }
+    },
     "The keychain won't give the app its token, so there is nothing to copy. Quit and reopen the app, and allow it if the keychain asks.": {
       "extractionState": "manual",
       "generatesSymbol": false,
@@ -1797,6 +2037,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Il portachiavi non fornisce il token all’app, quindi non c’è nulla da copiare. Chiudi e riapri l’app, e consenti l’accesso se il portachiavi lo chiede."
+          }
+        }
+      }
+    },
+    "This one changes your data. Each change is a step of Undo.": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese ändert deine Daten. Jede Änderung ist ein Schritt von „Widerrufen“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta cambia tus datos. Cada cambio es un paso de Deshacer."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Celle-ci modifie vos données. Chaque modification est une étape d’Annuler."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa modifica i tuoi dati. Ogni modifica è un passaggio di Annulla."
           }
         }
       }
@@ -1861,6 +2131,66 @@
         }
       }
     },
+    "Turn the server on": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schalte den Server ein"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activa el servidor"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activez le serveur"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attiva il server"
+          }
+        }
+      }
+    },
+    "Turn the server on to connect an agent.": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schalte den Server ein, um einen Agenten zu verbinden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activa el servidor para conectar un agente."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activez le serveur pour connecter un agent."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attiva il server per collegare un agente."
+          }
+        }
+      }
+    },
     "Update": {
       "extractionState": "manual",
       "generatesSymbol": false,
@@ -1887,6 +2217,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aggiorna"
+          }
+        }
+      }
+    },
+    "Waiting for an agent…": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warten auf einen Agenten …"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperando a un agente…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En attente d’un agent…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In attesa di un agente…"
           }
         }
       }
