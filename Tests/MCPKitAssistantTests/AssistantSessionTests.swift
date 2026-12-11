@@ -157,6 +157,22 @@ struct AssistantSessionTests {
     #expect(session.items.map(\.kind) == [.question("Hi")])
   }
 
+  @Test func aRelayErrorThrownBeforeTheTurnIsKeptAsItself() async {
+    struct NoCredential: RelayTransport {
+      func turn(_ request: RelayTurnRequest) -> AsyncThrowingStream<RelayEvent, any Error> {
+        AsyncThrowingStream {
+          $0.finish(throwing: RelayError(code: .noSubscription, message: "No subscription."))
+        }
+      }
+    }
+    let session = AssistantSession(
+      configuration: configuration, transport: NoCredential(), tools: table())
+    session.send("Hi")
+    await answered(session)
+
+    #expect(session.error?.code == .noSubscription)
+  }
+
   @Test func aQuestionAfterAnUnansweredOneJoinsIt() async {
     let relay = ScriptedRelay([
       [.error(RelayError(code: .unavailable, message: "Down."))],

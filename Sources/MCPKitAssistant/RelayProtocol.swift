@@ -39,12 +39,17 @@ public enum RelayEffort: String, Codable, Sendable {
 public struct RelayTool: Codable, Sendable, Equatable {
   public var name: String
   public var description: String
-  public var input_schema: JSONValue
+  public var inputSchema: JSONValue
 
   public init(_ tool: MCPTool) {
     name = tool.name
     description = tool.description
-    input_schema = tool.json["inputSchema"] ?? .object(["type": "object"])
+    inputSchema = tool.json["inputSchema"] ?? .object(["type": "object"])
+  }
+
+  enum CodingKeys: String, CodingKey {
+    case name, description
+    case inputSchema = "input_schema"
   }
 }
 

@@ -184,7 +184,10 @@ public final class AssistantSession {
           dropEmptyReply(at: replyIndex)
           return notice(stopped)
         }
-        self.error = RelayError(code: .unavailable, message: error.localizedDescription)
+        // A credential that cannot be had (no subscription) throws the relay's own error.
+        self.error =
+          error as? RelayError
+          ?? RelayError(code: .unavailable, message: error.localizedDescription)
       }
       guard let finished, error == nil else {
         dropEmptyReply(at: replyIndex)
