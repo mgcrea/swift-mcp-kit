@@ -1,0 +1,224 @@
+import Foundation
+import MCPKit
+import Testing
+
+@testable import MCPKitAssistant
+
+/// A relay that answers each turn with the next scripted list of events, and keeps what it
+/// was sent.
+final class ScriptedRelay: RelayTransport, @unchecked Sendable {
+  private let lock = NSLock()
+  private var script: [[RelayEvent]]
+  private(set) var requests: [RelayTurnRequest] = []
+
+  init(_ script: [[RelayEvent]]) { self.script = script }
+
+  func turn(_ request: RelayTurnRequest) -> AsyncThrowingStream<RelayEvent, any Error> {
+    let events: [RelayEvent] = lock.withLock {
+      requests.append(request)
+      return script.isEmpty ? [] : script.removeFirst()
+    }
+    return AsyncThrowingStream { continuation in
+      for event in events { continuation.yield(event) }
+      continuation.finish()
+    }
+  }
+}
+
+private func text(_ value: String) -> JSONValue {
+  .object(["type": "text", "text": .string(value)])
+}
+
+private func toolUse(_ id: String, _ name: String, _ input: JSONValue) -> JSONValue {
+  .object(["type": "tool_use", "id": .string(id), "name": .string(name), "input": input])
+}
+
+private func table() -> ToolTable {
+  var table = ToolTable()
+  table.add(
+    MCPTool(
+      name: "find_person", title: "Find a person", description: "Finds a person.",
+      properties: ["name": ["type": "string"]], annotations: .readOnly)
+  ) { arguments in
+    .answer("One match.", ["id": "p1", "name": arguments["name"] ?? .null])
+  }
+  table.add(
+    MCPTool(
+      name: "edit", description: "Edits.", gate: .requiresWrites,
+      annotations: .mutating(destructive: false))
+  ) { _ in .text("Edited.") }
+  table.add(
+    MCPTool(name: "report_progress", description: "Reports.", annotations: .readOnly)
+  ) { _ in .text("ok") }
+  return table
+}
+
+private let configuration = AssistantConfiguration(
+  app: "test", appName: "Test", instructions: "Test instructions.",
+  withheldTools: ["report_progress"])
+
+@MainActor
+private func answered(_ session: AssistantSession) async {
+  while session.isWorking { await Task.yield() }
+}
+
+@MainActor
+@Suite("The assistant's conversation loop")
+struct AssistantSessionTests {
+
+  @Test func aReplyWithoutToolsEndsTheQuestion() async {
+    let relay = ScriptedRelay([
+      [
+        .text("Hel"), .text("lo."),
+        .message(content: [text("Hello.")], stopReason: "end_turn"),
+        .usage(used: 3, allowance: 100),
+      ]
+    ])
+    let session = AssistantSession(configuration: configuration, transport: relay, tools: table())
+    session.send("  Hi  ")
+    await answered(session)
+
+    #expect(session.items.map(\.kind) == [.question("Hi"), .reply("Hello.")])
+    #expect(session.usage?.used == 3)
+    #expect(session.error == nil)
+    #expect(relay.requests.count == 1)
+    #expect(relay.requests[0].system.contains("Test instructions."))
+    #expect(relay.requests[0].messages == [["role": "user", "content": [text("Hi")]]])
+  }
+
+  @Test func toolCallsRunInProcessAndTheirResultsGoBack() async throws {
+    let relay = ScriptedRelay([
+      [
+        .message(
+          content: [text("Let me look."), toolUse("t1", "find_person", ["name": "Ada"])],
+          stopReason: "tool_use")
+      ],
+      [.message(content: [text("Ada is p1.")], stopReason: "end_turn")],
+    ])
+    let session = AssistantSession(configuration: configuration, transport: relay, tools: table())
+    session.send("Who is Ada?")
+    await answered(session)
+
+    #expect(relay.requests.count == 2)
+    let second = relay.requests[1].messages
+    #expect(second.count == 3)
+    #expect(second[1]["role"] == "assistant")
+    let result = try #require(second[2]["content"]?[0])
+    #expect(result["type"] == "tool_result")
+    #expect(result["tool_use_id"] == "t1")
+    #expect(result["is_error"] == false)
+    // The lede and the structured data both reach the model.
+    let blocks = try #require(result["content"]?.arrayValue)
+    #expect(blocks.count == 2)
+    #expect(blocks[1]["text"]?.stringValue?.contains("\"p1\"") == true)
+
+    guard case .tool(let call) = session.items[2].kind else {
+      Issue.record("No tool row")
+      return
+    }
+    #expect(call.title == "Find a person")
+    #expect(call.summary == "Ada")
+    #expect(call.state == .done)
+    #expect(session.items.last?.kind == .reply("Ada is p1."))
+  }
+
+  @Test func withheldAndGatedToolsAreNotOfferedAndRefused() async throws {
+    let relay = ScriptedRelay([
+      [
+        .message(
+          content: [toolUse("t1", "report_progress", [:]), toolUse("t2", "edit", [:])],
+          stopReason: "tool_use")
+      ],
+      [.message(content: [text("Done.")], stopReason: "end_turn")],
+    ])
+    let session = AssistantSession(
+      configuration: configuration, transport: relay, tools: table(), allowWrites: { false })
+    session.send("Change it.")
+    await answered(session)
+
+    #expect(relay.requests[0].tools.map(\.name) == ["find_person"])
+    let results = try #require(relay.requests[1].messages[2]["content"]?.arrayValue)
+    #expect(results.count == 2)
+    #expect(results.allSatisfy { $0["is_error"] == true })
+  }
+
+  @Test func aRelayErrorStopsTheQuestionAndIsKept() async {
+    let relay = ScriptedRelay([
+      [
+        .error(
+          RelayError(code: .allowanceExhausted, message: "This month's questions are used up."))
+      ]
+    ])
+    let session = AssistantSession(configuration: configuration, transport: relay, tools: table())
+    session.send("Hi")
+    await answered(session)
+
+    #expect(session.error?.code == .allowanceExhausted)
+    #expect(session.items.map(\.kind) == [.question("Hi")])
+  }
+
+  @Test func aQuestionAfterAnUnansweredOneJoinsIt() async {
+    let relay = ScriptedRelay([
+      [.error(RelayError(code: .unavailable, message: "Down."))],
+      [.message(content: [text("Yes.")], stopReason: "end_turn")],
+    ])
+    let session = AssistantSession(configuration: configuration, transport: relay, tools: table())
+    session.send("First")
+    await answered(session)
+    session.send("Second")
+    await answered(session)
+
+    #expect(
+      relay.requests[1].messages == [["role": "user", "content": [text("First"), text("Second")]]])
+    #expect(session.error == nil)
+  }
+
+  @Test func theTurnLimitStopsALoopingModel() async {
+    let loop: [RelayEvent] = [
+      .message(content: [toolUse("t", "find_person", ["name": "x"])], stopReason: "tool_use")
+    ]
+    let relay = ScriptedRelay(Array(repeating: loop, count: 5))
+    var limited = configuration
+    limited.maxTurns = 3
+    let session = AssistantSession(configuration: limited, transport: relay, tools: table())
+    session.send("Loop")
+    await answered(session)
+
+    #expect(relay.requests.count == 3)
+    guard case .notice = session.items.last?.kind else {
+      Issue.record("No notice at the limit")
+      return
+    }
+  }
+
+  @Test func longToolTextIsCutAndSaysSo() async throws {
+    var tools = ToolTable()
+    tools.add(MCPTool(name: "big", description: "Big.", annotations: .readOnly)) { _ in
+      .text(String(repeating: "a", count: 500))
+    }
+    let relay = ScriptedRelay([
+      [.message(content: [toolUse("t", "big", [:])], stopReason: "tool_use")],
+      [.message(content: [text("ok")], stopReason: "end_turn")],
+    ])
+    var small = configuration
+    small.maxToolResultCharacters = 100
+    let session = AssistantSession(configuration: small, transport: relay, tools: tools)
+    session.send("Big")
+    await answered(session)
+
+    let block = try #require(relay.requests[1].messages[2]["content"]?[0]?["content"]?[0])
+    let sent = try #require(block["text"]?.stringValue)
+    #expect(sent.hasPrefix(String(repeating: "a", count: 100) + "\n\n[Cut at 100 of 500"))
+  }
+
+  @Test func relayEventsDecodeFromTheirJSON() {
+    #expect(RelayEvent(json: ["type": "text", "text": "Hi"]) == .text("Hi"))
+    #expect(
+      RelayEvent(json: ["type": "error", "code": "no_subscription", "message": "Subscribe."])
+        == .error(RelayError(code: .noSubscription, message: "Subscribe.")))
+    #expect(RelayEvent(json: ["type": "ping"]) == nil)
+    #expect(
+      HTTPRelayTransport.event(#"{"type":"usage","used":1,"allowance":2}"#)
+        == .usage(used: 1, allowance: 2))
+  }
+}

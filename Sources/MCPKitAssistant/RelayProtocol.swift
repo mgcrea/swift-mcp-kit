@@ -1,0 +1,107 @@
+import Foundation
+import MCPKit
+
+/// What the app sends the relay for one model turn.
+///
+/// The messages are the Messages API's own, kept as JSON the app never interprets beyond the
+/// blocks it needs (text, `tool_use`): a reply's thinking blocks must go back exactly as they
+/// came, and the app has no reason to know their shape. The relay, not the app, picks the
+/// model, so nothing here names one: `effort` says only whether the person asked to try
+/// harder.
+public struct RelayTurnRequest: Codable, Sendable, Equatable {
+  /// The app, as the relay knows it (`filiation`), for its allowance and its logs.
+  public var app: String
+  public var system: String
+  public var tools: [RelayTool]
+  public var messages: [JSONValue]
+  public var effort: RelayEffort
+
+  public init(
+    app: String, system: String, tools: [RelayTool], messages: [JSONValue],
+    effort: RelayEffort
+  ) {
+    self.app = app
+    self.system = system
+    self.tools = tools
+    self.messages = messages
+    self.effort = effort
+  }
+}
+
+public enum RelayEffort: String, Codable, Sendable {
+  /// The relay's default model.
+  case standard
+  /// A stronger model, costing more of the allowance.
+  case harder
+}
+
+/// A tool as the Messages API takes it.
+public struct RelayTool: Codable, Sendable, Equatable {
+  public var name: String
+  public var description: String
+  public var input_schema: JSONValue
+
+  public init(_ tool: MCPTool) {
+    name = tool.name
+    description = tool.description
+    input_schema = tool.json["inputSchema"] ?? .object(["type": "object"])
+  }
+}
+
+/// One event of the relay's answer, a server-sent event whose data is this JSON.
+public enum RelayEvent: Sendable, Equatable {
+  /// Text of the reply as it is written.
+  case text(String)
+  /// The whole reply, once written: its content blocks, to append to the conversation as
+  /// they are, and why the model stopped.
+  case message(content: [JSONValue], stopReason: String)
+  /// The allowance after this turn, in the relay's units.
+  case usage(used: Int, allowance: Int)
+  case error(RelayError)
+}
+
+public struct RelayError: Error, Sendable, Equatable, LocalizedError {
+  public enum Code: String, Sendable, Codable {
+    /// No subscription, or it lapsed.
+    case noSubscription = "no_subscription"
+    /// This period's allowance is spent.
+    case allowanceExhausted = "allowance_exhausted"
+    /// The model declined to answer.
+    case refused
+    /// Anything else: the relay or the model's API failed.
+    case unavailable
+  }
+
+  public var code: Code
+  public var message: String
+
+  public init(code: Code, message: String) {
+    self.code = code
+    self.message = message
+  }
+
+  public var errorDescription: String? { message }
+}
+
+extension RelayEvent {
+  /// The event a server-sent event's data holds, or nil for one this version does not know.
+  public init?(json: JSONValue) {
+    switch json["type"]?.stringValue {
+    case "text":
+      guard let text = json["text"]?.stringValue else { return nil }
+      self = .text(text)
+    case "message":
+      guard let content = json["content"]?.arrayValue else { return nil }
+      self = .message(content: content, stopReason: json["stop_reason"]?.stringValue ?? "end_turn")
+    case "usage":
+      guard let used = json["used"]?.intValue, let allowance = json["allowance"]?.intValue
+      else { return nil }
+      self = .usage(used: used, allowance: allowance)
+    case "error":
+      let code = json["code"]?.stringValue.flatMap(RelayError.Code.init(rawValue:)) ?? .unavailable
+      self = .error(RelayError(code: code, message: json["message"]?.stringValue ?? ""))
+    default:
+      return nil
+    }
+  }
+}

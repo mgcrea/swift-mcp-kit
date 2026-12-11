@@ -57,6 +57,7 @@ let package = Package(
     .library(name: "MCPKitWiring", targets: ["MCPKitWiring"]),
     .library(name: "MCPKitSandbox", targets: ["MCPKitSandbox"]),
     .library(name: "MCPKitMarkdown", targets: ["MCPKitMarkdown"]),
+    .library(name: "MCPKitAssistant", targets: ["MCPKitAssistant"]),
   ],
   targets: [
     .target(name: "MCPKit"),
@@ -79,6 +80,14 @@ let package = Package(
     // with AppKit text views on the Mac. Shared by the in-app assistant and Drakar, whose
     // renderer it was.
     .target(name: "MCPKitMarkdown"),
+    // The window's own assistant: the app's tools, called in-process, driven by a model
+    // reached through the relay, for people who run no agent of their own. Opens a
+    // connection, to the relay only.
+    .target(
+      name: "MCPKitAssistant",
+      dependencies: ["MCPKit", "MCPKitMarkdown"],
+      resources: [.process("Resources")]
+    ),
     .testTarget(name: "MCPKitTests", dependencies: ["MCPKit"]),
     .testTarget(name: "MCPKitLoopbackTests", dependencies: ["MCPKitLoopback"]),
     .testTarget(name: "MCPKitWiringTests", dependencies: ["MCPKitWiring"]),
@@ -86,6 +95,7 @@ let package = Package(
     // suite of the test's own.
     .testTarget(name: "MCPKitSandboxTests", dependencies: ["MCPKitSandbox"]),
     .testTarget(name: "MCPKitMarkdownTests", dependencies: ["MCPKitMarkdown"]),
+    .testTarget(name: "MCPKitAssistantTests", dependencies: ["MCPKitAssistant", "MCPKit"]),
     .testTarget(name: "MCPKitActivityTests", dependencies: ["MCPKitActivity", "MCPKit"]),
     // The client-wiring controller's policy, against config files in a scratch folder. No view
     // is drawn: what a row shows is a function of `status(of:)`, which is what this tests.
