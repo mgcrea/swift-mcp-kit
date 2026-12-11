@@ -325,12 +325,21 @@ extension View {
   /// material and hairline the overlay had.
   @ViewBuilder
   func activitySurface(in shape: some Shape, interactive: Bool = false) -> some View {
-    if #available(macOS 26, iOS 26, *) {
-      glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
-    } else {
-      background(.regularMaterial, in: shape)
-        .overlay(shape.stroke(.separator, lineWidth: 0.5))
-        .shadow(color: .black.opacity(interactive ? 0 : 0.12), radius: 6, y: 2)
-    }
+    // The macOS 15 CI builds with an SDK that has no glass: Swift 6.2 comes with the 26 SDKs.
+    #if compiler(>=6.2)
+      if #available(macOS 26, iOS 26, *) {
+        glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+      } else {
+        materialSurface(in: shape, interactive: interactive)
+      }
+    #else
+      materialSurface(in: shape, interactive: interactive)
+    #endif
+  }
+
+  private func materialSurface(in shape: some Shape, interactive: Bool) -> some View {
+    background(.regularMaterial, in: shape)
+      .overlay(shape.stroke(.separator, lineWidth: 0.5))
+      .shadow(color: .black.opacity(interactive ? 0 : 0.12), radius: 6, y: 2)
   }
 }
