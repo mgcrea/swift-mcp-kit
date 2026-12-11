@@ -35,6 +35,7 @@
     private let unavailable: () -> Unavailable
     private let statusView: (MCPStatus) -> AnyView
     private var guide: (title: Text, action: () -> Void)?
+    private var assistant: (title: Text, detail: Text?, action: () -> Void)?
 
     @State private var isPresented = false
     /// The tasks agents report on, listed in the popover when the app puts its store in the
@@ -86,7 +87,9 @@
           isPresented.toggle()
         } label: {
           Label {
-            Text(localized("MCP Server"))
+            // With the window's own assistant beside it, the button is both: agents of the
+            // person's own, and the one in the app.
+            Text(assistant == nil ? localized("MCP Server") : localized("Agents"))
           } icon: {
             Image(systemName: "point.3.connected.trianglepath.dotted")
               .overlay(alignment: .bottomTrailing) { light(status) }
@@ -117,6 +120,30 @@
 
     private func popover(_ status: MCPStatus) -> some View {
       VStack(alignment: .leading, spacing: 12) {
+        if let assistant {
+          HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "sparkles")
+              .foregroundStyle(.secondary)
+            Text(localized("Assistant"))
+              .font(.headline)
+          }
+          Button {
+            isPresented = false
+            // One hop later, once the popover has gone, as for the guide.
+            Task { @MainActor in assistant.action() }
+          } label: {
+            assistant.title.frame(maxWidth: .infinity)
+          }
+          .buttonStyle(.borderedProminent)
+          .accessibilityIdentifier("toolbar.mcp.assistant")
+          if let detail = assistant.detail {
+            detail
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+          Divider()
+        }
         HStack(alignment: .firstTextBaseline, spacing: 8) {
           Image(systemName: "point.3.connected.trianglepath.dotted")
             .foregroundStyle(.secondary)
@@ -186,6 +213,18 @@
     public func guide(_ title: Text, action: @escaping () -> Void) -> Self {
       var copy = self
       copy.guide = (title, action)
+      return copy
+    }
+  }
+
+  extension MCPToolbarButton {
+    /// With the app's own assistant above the server (`MCPKitAssistant`): a button that opens
+    /// it, such as "Ask Filiation…", and a line under it, such as the allowance left or what a
+    /// subscription gives. The button's label becomes "Agents", for both.
+    public func assistant(_ title: Text, detail: Text? = nil, action: @escaping () -> Void) -> Self
+    {
+      var copy = self
+      copy.assistant = (title, detail, action)
       return copy
     }
   }
