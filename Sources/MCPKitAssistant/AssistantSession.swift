@@ -148,6 +148,12 @@ public final class AssistantSession {
     task?.cancel()
   }
 
+  /// Drops the last question's error, once its cause is gone: after a subscription is bought
+  /// from the panel's banner, say, so the banner does not ask for one that exists.
+  public func clearError() {
+    error = nil
+  }
+
   /// Forgets the conversation.
   public func clear() {
     stop()
