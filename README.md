@@ -56,7 +56,7 @@ listening socket, so it needs its own home rather than a version of that one whi
 gained a network dependency. Same reasoning that produced
 [`swift-cloudflare-kit`](https://github.com/mgcrea/swift-cloudflare-kit).
 
-## The six products
+## The eight products
 
 | | |
 | --- | --- |
@@ -66,6 +66,8 @@ gained a network dependency. Same reasoning that produced
 | `MCPKitUI` | The settings panel every consuming app otherwise builds again, a row per MCP client with Configure and Remove, `BastionRow`, and a toolbar button with a status light. |
 | `MCPKitWiring` | Writing the server into the MCP clients installed on this Mac (the nine in `WiringClient.catalog`, over HTTP or a stdio bridge) so nobody pastes a token into a config by hand. |
 | `MCPKitSandbox` | The folders a sandboxed Mac app lets agents reach, kept as security-scoped bookmarks, and every check a path goes through before a byte is read or written. macOS only, Foundation and Darwin. See [Granted folders](#granted-folders). |
+| `MCPKitMarkdown` | Streaming Markdown for a chat transcript: a block parser that tolerates a half-received message, and the SwiftUI views that draw it. Taken from Drakar. |
+| `MCPKitAssistant` | An in-app assistant for people with no agent of their own: `AssistantSession` runs the app's `ToolTable` in-process against a relay that holds the model key and checks the app's subscription, and `AssistantPanel` draws the conversation. The design is in [`docs/superpowers/specs/2026-12-11-in-app-assistant-design.md`](docs/superpowers/specs/2026-12-11-in-app-assistant-design.md). |
 
 ## Agent activity
 
