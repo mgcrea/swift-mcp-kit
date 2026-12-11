@@ -79,6 +79,12 @@ composer's Return / Shift-Return chords.
   - A turn the app abandons (Stop, window closed) aborts the model's request and is charged
     its reservation, its real cost being unknown. A failure before any text streamed is
     charged nothing.
+  - **Try Harder gets half.** Sonnet costs about 20 times Haiku, so a few hard questions could
+    spend the month. Harder turns may spend only half the allowance; past that the relay
+    refuses them with `harder_exhausted`, and the session asks again with the standard model,
+    turns the toggle off and says why in the transcript (kit 1.16.0).
+  - Filiation's allowance is 30,000 units ($3 of model cost) at $9.99 a month, which leaves
+    about $7.08 in the EU after VAT and Apple's 15%.
 - Which receipts pass: Production always, Sandbox (TestFlight, free purchases) only while
   `ALLOW_SANDBOX` is "true", which lets any TestFlight tester spend our model budget. Xcode's
   local StoreKit testing never passes (environment "Xcode", signed by Xcode's own certificate,

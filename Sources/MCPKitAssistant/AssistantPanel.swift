@@ -315,6 +315,9 @@ private struct ErrorBanner: View {
       localized("The assistant comes with a subscription.")
     case .allowanceExhausted:
       localized("This month's allowance is used up. It renews with your subscription.")
+    case .harderExhausted:
+      localized(
+        "Try Harder's share of this month's allowance is used up. Standard answers still work.")
     case .refused:
       localized("The assistant declined to answer this. Try asking another way.")
     case .unavailable:

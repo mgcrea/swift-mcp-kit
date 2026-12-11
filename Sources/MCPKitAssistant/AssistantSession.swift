@@ -207,6 +207,16 @@ public final class AssistantSession {
           ?? RelayError(code: .unavailable, message: error.localizedDescription)
       }
       guard generation == run else { return }
+      // The relay refuses a Try Harder turn once its share of the allowance is spent, before
+      // the model runs, so asking again with the standard model loses nothing. The toggle
+      // goes off, and the transcript says why.
+      if error?.code == .harderExhausted, effort == .harder {
+        error = nil
+        effort = .standard
+        dropEmptyReply(at: replyIndex)
+        notice(harderSpent)
+        continue
+      }
       guard let finished, error == nil else {
         dropEmptyReply(at: replyIndex)
         if error == nil {
@@ -344,6 +354,11 @@ public final class AssistantSession {
   }
 
   private var stopped: String { localized("Stopped.") }
+  private var harderSpent: String {
+    localized(
+      "Try Harder's share of this month's allowance is used up, so this answer uses the standard model."
+    )
+  }
 
   private func notice(_ text: String) {
     items.append(AssistantItem(.notice(text)))

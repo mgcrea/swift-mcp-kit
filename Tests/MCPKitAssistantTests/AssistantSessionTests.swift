@@ -157,6 +157,28 @@ struct AssistantSessionTests {
     #expect(session.items.map(\.kind) == [.question("Hi")])
   }
 
+  @Test func tryHarderSpentAsksAgainWithTheStandardModel() async {
+    let relay = ScriptedRelay([
+      [.error(RelayError(code: .harderExhausted, message: "Try Harder is used up."))],
+      [.text("Hello."), .message(content: [text("Hello.")], stopReason: "end_turn")],
+    ])
+    let session = AssistantSession(configuration: configuration, transport: relay, tools: table())
+    session.effort = .harder
+    session.send("Hi")
+    await answered(session)
+
+    #expect(relay.requests.map(\.effort) == [.harder, .standard])
+    #expect(relay.requests[1].messages == relay.requests[0].messages)
+    #expect(session.effort == .standard)
+    #expect(session.error == nil)
+    #expect(session.items.count == 3)
+    guard case .notice = session.items[1].kind else {
+      Issue.record("Expected a notice saying why the answer uses the standard model")
+      return
+    }
+    #expect(session.items[2].kind == .reply("Hello."))
+  }
+
   @Test func aRelayErrorThrownBeforeTheTurnIsKeptAsItself() async {
     struct NoCredential: RelayTransport {
       func turn(_ request: RelayTurnRequest) -> AsyncThrowingStream<RelayEvent, any Error> {

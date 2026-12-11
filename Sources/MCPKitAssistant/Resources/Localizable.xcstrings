@@ -721,6 +721,66 @@
         }
       }
     },
+    "Try Harder's share of this month's allowance is used up, so this answer uses the standard model.": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Anteil von „Gründlicher“ am Kontingent dieses Monats ist aufgebraucht, daher verwendet diese Antwort das Standardmodell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La parte de «Esforzarse más» de la asignación de este mes se ha agotado, así que esta respuesta usa el modelo estándar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La part de « Réfléchir davantage » dans l’allocation de ce mois est épuisée : cette réponse utilise le modèle standard."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La quota di «Impegnati di più» del credito di questo mese è esaurita, quindi questa risposta usa il modello standard."
+          }
+        }
+      }
+    },
+    "Try Harder's share of this month's allowance is used up. Standard answers still work.": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Anteil von „Gründlicher“ am Kontingent dieses Monats ist aufgebraucht. Standardantworten funktionieren weiterhin."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La parte de «Esforzarse más» de la asignación de este mes se ha agotado. Las respuestas estándar siguen funcionando."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La part de « Réfléchir davantage » dans l’allocation de ce mois est épuisée. Les réponses standard restent disponibles."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La quota di «Impegnati di più» del credito di questo mese è esaurita. Le risposte standard funzionano ancora."
+          }
+        }
+      }
+    },
     "Use a stronger model for the next questions. It uses more of the allowance.": {
       "extractionState": "manual",
       "generatesSymbol": false,
