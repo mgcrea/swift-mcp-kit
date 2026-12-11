@@ -13,11 +13,18 @@ tools through a chat in the window, paid by a subscription, with no setup.
 - **Same tools, called in-process.** The assistant calls the app's `ToolTable` directly, not
   the loopback server: no token, no port, and it works on iPhone and iPad, where the server
   cannot run.
-- **One auto-renewable subscription per app** ("AI", around €4.99/month), which also unlocks
+- **One auto-renewable subscription per app** ($9.99/month for Filiation, set 2026-12-11:
+  priced as a premium feature, $4.99 being too thin a margin), which also unlocks
   Pro while active (`ProStore.Configuration.alsoEntitling`). No credits. A fleet-wide
   subscription is out of scope; the relay keys its ledger so one could be added later.
 - **The relay chooses the model**: Haiku 5.5 by default; Sonnet 5.5 on "Try harder", or after
   repeated tool errors in one question. Apps never name a model.
+- **No paid tool built on Geneanet** (2026-12-11). `mcp-genealogy`'s Geneanet source reads a
+  site whose terms forbid automated access, and its site-wide search works only through a gap
+  in Geneanet's Cloudflare protection that many users' traffic from our servers would get
+  closed; App Review guideline 5.2.2 also asks for permission from the third party. Sources
+  the relay may serve as tools are those with an API or open data (matchID's INSEE deaths,
+  Geni, FamilySearch as a partner); Geneanet only with Geneanet's agreement.
 - **Edits apply at once, one Undo step each**, as an MCP agent's do. The panel lists what
   changed, with Undo. A preview step (Calque and Filiation have `dry_run`) can come later.
 
@@ -69,7 +76,8 @@ composer's Return / Shift-Return chords.
   Attest later), reserves part of the allowance, picks the model, forwards to the Messages
   API with prompt caching, streams back, and settles the reservation from the response's
   `usage`.
-- Ledger: a Durable Object per subscription, keyed by original transaction id, in units
+- Ledger: a Durable Object per subscription, named by the SHA-256 of
+  `<app>:<originalTransactionId>` (the same id names it in D1 and the logs), in units
   ($0.0001 each; a Sonnet turn about 20 Haiku turns), reset each billing period (the
   transaction's `expiresDate` names the period).
   - **Reserve, then settle.** Checking the allowance before a turn and charging after it let
@@ -93,7 +101,15 @@ composer's Return / Shift-Return chords.
   Filiation keeps the receipt of a purchase made from the assistant's window for the first
   question.
 - Trims oversized tool results before forwarding; caps turns per question.
-- Logs counts and cost only, never content.
+- Logs counts and cost only, never content. Every turn's outcome (answered, failed,
+  cancelled, refused and why), tokens, units, timing and tool names go to Workers Logs and to
+  D1 (`turns`, plus a `subscribers` copy of each Durable Object's figures for lists). The
+  Durable Object alone decides a turn; D1 is never read for that, except the per-app pause.
+- Admin (grant units for the current period, block a subscriber, pause an app, the lists) is
+  an RPC entrypoint, `Admin`, with no route on `assistant.mgcrea.io`. The admin site is to be
+  a separate Worker on its own hostname behind Cloudflare Access, bound to that entrypoint:
+  Access cannot sit in front of `assistant.mgcrea.io`, which the apps call with receipts, and
+  a page on another hostname cannot send Access's cookie to it.
 
 ### App Store and privacy
 
@@ -106,20 +122,21 @@ composer's Return / Shift-Return chords.
 
 ## Order
 
-1. `MCPKitMarkdown` extracted (done on the `in-app-assistant` branch); Drakar moved onto it
-   later, no behaviour change.
-2. Relay, `MCPKitAssistant`, the toolbar sections; Filiation integration (built 2026-12-11,
-   checked live against a local relay: one question, four tool calls, $0.0034 on Haiku);
-   TestFlight.
+1. `MCPKitMarkdown` extracted (kit 1.15.0); Drakar moved onto it later, no behaviour change.
+2. Relay, `MCPKitAssistant`, the toolbar sections; Filiation integration (kit 1.15.0 and
+   1.16.0, relay deployed to `assistant.mgcrea.io`, Filiation merged, all 2026-12-11; checked
+   live against a local relay: one question, four tool calls, $0.0034 on Haiku); TestFlight,
+   which needs the subscription product created in App Store Connect first (the `.storekit`
+   file only serves Xcode).
 3. Calque, then the rest of the fleet.
-4. Before setting the price: the Haiku/Sonnet comparison on Filiation and Calque
+4. Before tuning the allowance: the Haiku/Sonnet comparison on Filiation and Calque
    (`~/Projects/apps/ai-relay-eval`), deferred on 2026-12-11 to build first. A Geneanet-only
    question cost $0.004 on Haiku and $0.061 on Sonnet, with equally good answers.
 
 ## Open
 
-- Price and allowance, to set from the comparison's cost per question.
-- The relay's domain: `assistant.mgcrea.io` in `wrangler.jsonc`, not deployed yet.
+- The relay uses an Anthropic key shared with another project: give it its own workspace and
+  key, with a monthly spend limit, before real subscribers.
 - `ALLOW_SANDBOX` to "false" before an App Store build ships the assistant.
 - The App Store privacy label. The relay keeps no content (counts only), but whether
   Anthropic's own retention of API traffic ends "Data Not Collected" is not decided; until it
