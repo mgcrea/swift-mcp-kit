@@ -23,8 +23,9 @@ enum CatalogScanner {
 
     static let ui = Module(name: "MCPKitUI")
     static let activity = Module(name: "MCPKitActivity")
+    static let assistant = Module(name: "MCPKitAssistant")
 
-    static let all: [Module] = [.ui, .activity]
+    static let all: [Module] = [.ui, .activity, .assistant]
   }
 
   /// Every language the package ships beside English, the four swift-support-kit ships. A

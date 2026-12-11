@@ -189,7 +189,7 @@ public final class AssistantSession {
       guard let finished, error == nil else {
         dropEmptyReply(at: replyIndex)
         if error == nil {
-          error = RelayError(code: .unavailable, message: "The assistant stopped answering.")
+          error = RelayError(code: .unavailable, message: localized("The answer was cut off."))
         }
         return
       }
@@ -208,15 +208,16 @@ public final class AssistantSession {
         let results = await runTools(in: finished.content, allowWrites: writes)
         appendUserContent(results)
       case "refusal":
-        error = RelayError(code: .refused, message: "The assistant declined to answer this.")
+        error = RelayError(code: .refused, message: "")
         return
       default:
         return
       }
     }
+    let steps = configuration.maxTurns
     notice(
-      "I stopped after \(configuration.maxTurns) steps without finishing. Ask me to go on, "
-        + "or ask a narrower question.")
+      localized(
+        "Stopped after \(steps) steps without finishing. Ask to go on, or ask something narrower."))
   }
 
   /// Runs each tool the reply asked for, in order, and answers every one of them: a reply
@@ -278,7 +279,7 @@ public final class AssistantSession {
         blocks.append(
           .object([
             "type": "text",
-            "text": .string([name, description, uri].compactMap { $0 }.joined(separator: " — ")),
+            "text": .string([name, description, uri].compactMap { $0 }.joined(separator: ": ")),
           ]))
       }
     }
@@ -316,7 +317,7 @@ public final class AssistantSession {
     items.remove(at: index)
   }
 
-  private var stopped: String { "Stopped." }
+  private var stopped: String { localized("Stopped.") }
 
   private func notice(_ text: String) {
     items.append(AssistantItem(.notice(text)))

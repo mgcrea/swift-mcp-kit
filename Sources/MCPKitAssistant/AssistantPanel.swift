@@ -1,0 +1,359 @@
+import MCPKitMarkdown
+import SwiftUI
+
+/// The assistant's side panel: the conversation, the composer, the allowance, and what to do
+/// when the relay says no.
+///
+/// Placed by the app beside its content (an inspector, a split pane). Links in replies go to
+/// the environment's `openURL`, where the app takes its own (a person, a room).
+public struct AssistantPanel: View {
+  @Bindable var session: AssistantSession
+  /// Shows the app's subscription offer; nil hides the button.
+  let subscribe: (() -> Void)?
+  /// The app's privacy policy, linked from the consent sheet.
+  let privacyPolicy: URL?
+
+  @State private var draft = ""
+  @State private var pending: String?
+  @AppStorage private var hasConsented: Bool
+  @FocusState private var isComposing: Bool
+
+  public init(session: AssistantSession, subscribe: (() -> Void)? = nil, privacyPolicy: URL? = nil)
+  {
+    self.session = session
+    self.subscribe = subscribe
+    self.privacyPolicy = privacyPolicy
+    _hasConsented = AppStorage(
+      wrappedValue: false, "MCPKitAssistant.consented.\(session.configuration.app)")
+  }
+
+  public var body: some View {
+    VStack(spacing: 0) {
+      header
+      Divider()
+      transcript
+      if let error = session.error {
+        ErrorBanner(error: error, subscribe: subscribe)
+      }
+      Divider()
+      composer
+    }
+    .sheet(
+      isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } })
+    ) {
+      ConsentSheet(
+        appName: session.configuration.appName, privacyPolicy: privacyPolicy,
+        accept: {
+          hasConsented = true
+          if let pending { session.send(pending) }
+          pending = nil
+        },
+        decline: {
+          if let pending { draft = pending }
+          pending = nil
+        })
+    }
+  }
+
+  // MARK: - Header
+
+  private var header: some View {
+    HStack(spacing: 8) {
+      Label(localized("Assistant"), systemImage: "sparkles")
+        .font(.headline)
+      Spacer()
+      if let usage = session.usage, usage.allowance > 0 {
+        let left = max(0, usage.allowance - usage.used)
+        let percent = Self.percent(left, of: usage.allowance)
+        Gauge(value: Double(left), in: 0...Double(usage.allowance)) {}
+          .gaugeStyle(.accessoryLinearCapacity)
+          .frame(width: 60)
+          .help(localized("\(percent) of this month's allowance left"))
+          .accessibilityLabel(localized("Allowance left"))
+      }
+      Toggle(isOn: tryHarder) {
+        Label(localized("Try Harder"), systemImage: "brain")
+      }
+      .toggleStyle(.button)
+      .labelStyle(.iconOnly)
+      .help(
+        localized("Use a stronger model for the next questions. It uses more of the allowance."))
+      Button {
+        session.clear()
+      } label: {
+        Label(localized("New Conversation"), systemImage: "square.and.pencil")
+      }
+      .labelStyle(.iconOnly)
+      .buttonStyle(.borderless)
+      .disabled(session.items.isEmpty)
+      .help(localized("New Conversation"))
+    }
+    .padding(.horizontal, 12)
+    .padding(.vertical, 8)
+  }
+
+  private var tryHarder: Binding<Bool> {
+    Binding(
+      get: { session.effort == .harder },
+      set: { session.effort = $0 ? .harder : .standard })
+  }
+
+  static func percent(_ part: Int, of whole: Int) -> String {
+    (Double(part) / Double(max(whole, 1))).formatted(.percent.precision(.fractionLength(0)))
+  }
+
+  // MARK: - Transcript
+
+  private var transcript: some View {
+    ScrollViewReader { proxy in
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 12) {
+          if session.items.isEmpty {
+            Suggestions(
+              appName: session.configuration.appName,
+              suggestions: session.configuration.suggestions, ask: ask)
+          }
+          ForEach(session.items) { item in
+            ItemView(item: item, isLast: item.id == session.items.last?.id && session.isWorking)
+              .id(item.id)
+          }
+          if session.isWorking, case .tool = session.items.last?.kind {
+            ProgressView().controlSize(.small).padding(.leading, 4)
+          }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .onChange(of: session.items.last) { _, last in
+        guard let last else { return }
+        withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last.id, anchor: .bottom) }
+      }
+    }
+  }
+
+  // MARK: - Composer
+
+  private var composer: some View {
+    HStack(alignment: .bottom, spacing: 8) {
+      TextField(
+        localized("Ask \(session.configuration.appName)"), text: $draft, axis: .vertical
+      )
+      .textFieldStyle(.plain)
+      .lineLimit(1...6)
+      .focused($isComposing)
+      .onKeyPress(.return, phases: .down) { press in
+        // Shift-Return writes a new line; Return asks.
+        guard !press.modifiers.contains(.shift) else { return .ignored }
+        submit()
+        return .handled
+      }
+      if session.isWorking {
+        Button {
+          session.stop()
+        } label: {
+          Label(localized("Stop"), systemImage: "stop.circle.fill")
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .keyboardShortcut(".", modifiers: .command)
+        .help(localized("Stop"))
+      } else {
+        Button(action: submit) {
+          Label(localized("Ask"), systemImage: "arrow.up.circle.fill")
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .help(localized("Ask"))
+      }
+    }
+    .font(.body)
+    .padding(12)
+    .onAppear { isComposing = true }
+  }
+
+  private func submit() {
+    let question = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !question.isEmpty, !session.isWorking else { return }
+    draft = ""
+    ask(question)
+  }
+
+  private func ask(_ question: String) {
+    if hasConsented {
+      session.send(question)
+    } else {
+      pending = question
+    }
+  }
+}
+
+// MARK: - Pieces
+
+private struct ItemView: View {
+  let item: AssistantItem
+  let isLast: Bool
+
+  var body: some View {
+    switch item.kind {
+    case .question(let text):
+      Text(text)
+        .textSelection(.enabled)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    case .reply(let text):
+      if text.isEmpty {
+        ProgressView().controlSize(.small)
+      } else {
+        MarkdownView(text)
+      }
+    case .tool(let call):
+      ToolRow(call: call)
+    case .notice(let text):
+      Text(text)
+        .font(.callout)
+        .foregroundStyle(.secondary)
+    }
+  }
+}
+
+private struct ToolRow: View {
+  let call: AssistantToolCall
+  @State private var isExpanded = false
+
+  var body: some View {
+    DisclosureGroup(isExpanded: $isExpanded) {
+      Text(verbatim: call.result.isEmpty ? "…" : call.result)
+        .font(.caption.monospaced())
+        .foregroundStyle(.secondary)
+        .textSelection(.enabled)
+        .lineLimit(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 4)
+    } label: {
+      HStack(spacing: 6) {
+        icon
+        Text(call.title)
+        if !call.summary.isEmpty {
+          Text(call.summary)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+        }
+      }
+      .font(.callout)
+    }
+  }
+
+  @ViewBuilder private var icon: some View {
+    switch call.state {
+    case .running:
+      ProgressView().controlSize(.mini)
+    case .done:
+      Image(systemName: call.mutates ? "pencil.circle.fill" : "checkmark.circle")
+        .foregroundStyle(call.mutates ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+        .help(call.mutates ? localized("Changed. Edit › Undo takes it back.") : String())
+    case .failed:
+      Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
+    }
+  }
+}
+
+private struct Suggestions: View {
+  let appName: String
+  let suggestions: [String]
+  let ask: (String) -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text(
+        localized(
+          "Ask anything about what is open in \(appName). Changes are made in the window, and Edit › Undo takes them back."
+        )
+      )
+      .font(.callout)
+      .foregroundStyle(.secondary)
+      .fixedSize(horizontal: false, vertical: true)
+      ForEach(suggestions, id: \.self) { suggestion in
+        Button {
+          ask(suggestion)
+        } label: {
+          Text(suggestion)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.bordered)
+      }
+    }
+  }
+}
+
+private struct ErrorBanner: View {
+  let error: RelayError
+  let subscribe: (() -> Void)?
+
+  var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 8) {
+      Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+      Text(message)
+        .font(.callout)
+        .fixedSize(horizontal: false, vertical: true)
+      Spacer(minLength: 0)
+      if error.code == .noSubscription, let subscribe {
+        Button(localized("Subscribe…"), action: subscribe)
+      }
+    }
+    .padding(12)
+    .background(.orange.opacity(0.08))
+  }
+
+  private var message: String {
+    switch error.code {
+    case .noSubscription:
+      localized("The assistant comes with a subscription.")
+    case .allowanceExhausted:
+      localized("This month's allowance is used up. It renews with your subscription.")
+    case .refused:
+      localized("The assistant declined to answer this. Try asking another way.")
+    case .unavailable:
+      localized("The assistant could not answer: \(error.message)")
+    }
+  }
+}
+
+private struct ConsentSheet: View {
+  let appName: String
+  let privacyPolicy: URL?
+  let accept: () -> Void
+  let decline: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Label(localized("Before your first question"), systemImage: "sparkles")
+        .font(.headline)
+      Text(
+        localized(
+          "To answer, the assistant reads what is open in \(appName), and sends the parts it reads, with your questions, to Anthropic's Claude through our server."
+        ))
+      Text(
+        localized(
+          "Our server does not keep them, and Anthropic does not use them to train its models. Nothing is sent until you ask."
+        ))
+      if let privacyPolicy {
+        Link(localized("Privacy Policy"), destination: privacyPolicy)
+      }
+      HStack {
+        Spacer()
+        Button(localized("Not Now"), role: .cancel, action: decline)
+          .keyboardShortcut(.cancelAction)
+        Button(localized("Continue"), action: accept)
+          .keyboardShortcut(.defaultAction)
+      }
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    .padding(20)
+    .frame(width: 420)
+  }
+}
