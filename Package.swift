@@ -56,6 +56,7 @@ let package = Package(
     .library(name: "MCPKitUI", targets: ["MCPKitUI"]),
     .library(name: "MCPKitWiring", targets: ["MCPKitWiring"]),
     .library(name: "MCPKitSandbox", targets: ["MCPKitSandbox"]),
+    .library(name: "MCPKitMarkdown", targets: ["MCPKitMarkdown"]),
   ],
   targets: [
     .target(name: "MCPKit"),
@@ -74,12 +75,17 @@ let package = Package(
     ),
     .target(name: "MCPKitWiring"),
     .target(name: "MCPKitSandbox"),
+    // Agents' Markdown, drawn as it streams: the parser is Foundation only, the views SwiftUI
+    // with AppKit text views on the Mac. Shared by the in-app assistant and Drakar, whose
+    // renderer it was.
+    .target(name: "MCPKitMarkdown"),
     .testTarget(name: "MCPKitTests", dependencies: ["MCPKit"]),
     .testTarget(name: "MCPKitLoopbackTests", dependencies: ["MCPKitLoopback"]),
     .testTarget(name: "MCPKitWiringTests", dependencies: ["MCPKitWiring"]),
     // Real folders, links, pipes and bookmarks in a scratch folder, the grants in a defaults
     // suite of the test's own.
     .testTarget(name: "MCPKitSandboxTests", dependencies: ["MCPKitSandbox"]),
+    .testTarget(name: "MCPKitMarkdownTests", dependencies: ["MCPKitMarkdown"]),
     .testTarget(name: "MCPKitActivityTests", dependencies: ["MCPKitActivity", "MCPKit"]),
     // The client-wiring controller's policy, against config files in a scratch folder. No view
     // is drawn: what a row shows is a function of `status(of:)`, which is what this tests.

@@ -1,0 +1,97 @@
+# In-app assistant: a cloud agent beside the MCP server
+
+Status: design agreed 2026-12-11, not built. First app: Filiation, then Calque.
+
+## Why
+
+The MCP server serves people who already run Claude Code, Codex or another agent and can wire
+one up. Everyone else never sees the apps' tools at all. The assistant gives them the same
+tools through a chat in the window, paid by a subscription, with no setup.
+
+## Decisions
+
+- **Same tools, called in-process.** The assistant calls the app's `ToolTable` directly, not
+  the loopback server: no token, no port, and it works on iPhone and iPad, where the server
+  cannot run.
+- **One auto-renewable subscription per app** ("AI", around €4.99/month), which also unlocks
+  Pro while active (`ProStore.Configuration.alsoEntitling`). No credits. A fleet-wide
+  subscription is out of scope; the relay keys its ledger so one could be added later.
+- **The relay chooses the model**: Haiku 5.5 by default; Sonnet 5.5 on "Try harder", or after
+  repeated tool errors in one question. Apps never name a model.
+- **Edits apply at once, one Undo step each**, as an MCP agent's do. The panel lists what
+  changed, with Undo. A preview step (Calque and Filiation have `dry_run`) can come later.
+
+## Pieces
+
+### Toolbar (MCPKitUI, `MCPToolbarButton`)
+
+The button is renamed "Agents", same icon and light. Its popover gets two sections:
+
+1. **Assistant**: "Ask <App>…" (opens the panel), the month's allowance left, or
+   "Subscribe…" when there is no subscription.
+2. **Your own agent (MCP)**: today's switch, status, setup and guide, unchanged. Not on iOS.
+
+### `MCPKitMarkdown` (new module, extracted from Drakar)
+
+Drakar's renderer, moved here so the assistant and Drakar draw agent text with one renderer:
+
+- From `DrakarRender`: `MarkdownBlock` (line-based, tolerant of a message cut off mid-stream,
+  re-run on every delta) and `MarkdownSection`, with their tests (`MarkdownTests`).
+- From the Drakar app: `MarkdownView`, `MarkdownText` (one `NSTextView` per prose run so a
+  selection crosses blocks), `CodeBlock`, `TableBlockView`. The transcript's find marks,
+  runner and session-folder link rewriting stay in Drakar, passed in rather than read from
+  Drakar's environment keys.
+- From DrakarMobile: its SwiftUI `MarkdownText`, as the iOS path.
+
+Drakar then imports `MCPKitMarkdown` and deletes its copies. Not extracted: `Transcript`,
+`TranscriptView`, `ToolKind` and the composer, which are built around Claude Code and Codex
+session files (subagents, handover, elicitation, slash commands). The assistant's transcript
+is much simpler and is written fresh, borrowing Drakar's tool-row disclosure style and the
+composer's Return / Shift-Return chords.
+
+### `MCPKitAssistant` (new module)
+
+- `AssistantSession`: the conversation loop. Sends the turn to the relay (streamed), runs each
+  `tool_use` against `ToolTable`, sends the results back, until the model stops or the turn
+  cap is hit. Keeps the whole transcript, appended to, never edited (prompt caching).
+- `AssistantConfiguration`, from the app: its instructions (its MCP server instructions plus a
+  preamble for a non-technical person), suggested questions, tools withheld, and how to
+  reveal an entity it names (Filiation: centre a person).
+- `AssistantPanel`: the side panel. Transcript, composer, suggestions, allowance meter, "Try
+  harder", and the consent sheet on first use. Progress also shows in the existing agent
+  activity card.
+- Talks to the relay only; holds no API key.
+
+### Relay (Cloudflare Worker, its own repo)
+
+- `POST /v1/turn`: checks the StoreKit 2 signed transaction (Apple's certificate chain; App
+  Attest later), checks the allowance, picks the model, forwards to the Messages API with
+  prompt caching, streams back, and charges the ledger from the response's `usage`.
+- Ledger: a Durable Object per subscription, keyed by original transaction id, in units
+  (a Sonnet turn about 20 Haiku turns), reset each billing period.
+- Trims oversized tool results before forwarding; caps turns per question.
+- Logs counts and cost only, never content.
+
+### App Store and privacy
+
+- Consent sheet before the first question: what is sent (what the assistant reads from the
+  document), to whom (Anthropic, through the relay), and that nothing is kept. Required by
+  App Review guideline 5.1.2(i).
+- Each app's privacy page gets an assistant section; "nothing leaves your Mac" copy (Filiation,
+  Carbone) becomes conditional.
+- The subscription's App Store listing and review notes.
+
+## Order
+
+1. `MCPKitMarkdown` extracted (done on the `in-app-assistant` branch); Drakar moved onto it
+   later, no behaviour change.
+2. Relay, `MCPKitAssistant`, the toolbar sections; Filiation integration; TestFlight.
+3. Calque, then the rest of the fleet.
+4. Before setting the price: the Haiku/Sonnet comparison on Filiation and Calque
+   (`~/Projects/apps/ai-relay-eval`), deferred on 2026-12-11 to build first. A Geneanet-only
+   question cost $0.004 on Haiku and $0.061 on Sonnet, with equally good answers.
+
+## Open
+
+- Price and allowance, to set from the comparison's cost per question.
+- The relay's domain.
