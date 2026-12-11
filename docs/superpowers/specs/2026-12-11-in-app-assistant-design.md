@@ -64,11 +64,28 @@ composer's Return / Shift-Return chords.
 
 ### Relay (Cloudflare Worker, its own repo)
 
+- Built in `~/Projects/mgcrea/mgcrea-assistant` (`apps/api`).
 - `POST /v1/turn`: checks the StoreKit 2 signed transaction (Apple's certificate chain; App
-  Attest later), checks the allowance, picks the model, forwards to the Messages API with
-  prompt caching, streams back, and charges the ledger from the response's `usage`.
+  Attest later), reserves part of the allowance, picks the model, forwards to the Messages
+  API with prompt caching, streams back, and settles the reservation from the response's
+  `usage`.
 - Ledger: a Durable Object per subscription, keyed by original transaction id, in units
-  (a Sonnet turn about 20 Haiku turns), reset each billing period.
+  ($0.0001 each; a Sonnet turn about 20 Haiku turns), reset each billing period (the
+  transaction's `expiresDate` names the period).
+  - **Reserve, then settle.** Checking the allowance before a turn and charging after it let
+    two turns started together both spend the last units, so `reserve` checks and reserves in
+    one Durable Object call (100 units standard, 1,000 harder). A month can overrun by one
+    turn, never by several at once.
+  - A turn the app abandons (Stop, window closed) aborts the model's request and is charged
+    its reservation, its real cost being unknown. A failure before any text streamed is
+    charged nothing.
+- Which receipts pass: Production always, Sandbox (TestFlight, free purchases) only while
+  `ALLOW_SANDBOX` is "true", which lets any TestFlight tester spend our model budget. Xcode's
+  local StoreKit testing never passes (environment "Xcode", signed by Xcode's own certificate,
+  not Apple's chain): test against the relay with its `DEV_TOKEN` instead.
+- On the app side, `Transaction.currentEntitlements` can lag a purchase by a moment, so
+  Filiation keeps the receipt of a purchase made from the assistant's window for the first
+  question.
 - Trims oversized tool results before forwarding; caps turns per question.
 - Logs counts and cost only, never content.
 
@@ -85,7 +102,9 @@ composer's Return / Shift-Return chords.
 
 1. `MCPKitMarkdown` extracted (done on the `in-app-assistant` branch); Drakar moved onto it
    later, no behaviour change.
-2. Relay, `MCPKitAssistant`, the toolbar sections; Filiation integration; TestFlight.
+2. Relay, `MCPKitAssistant`, the toolbar sections; Filiation integration (built 2026-12-11,
+   checked live against a local relay: one question, four tool calls, $0.0034 on Haiku);
+   TestFlight.
 3. Calque, then the rest of the fleet.
 4. Before setting the price: the Haiku/Sonnet comparison on Filiation and Calque
    (`~/Projects/apps/ai-relay-eval`), deferred on 2026-12-11 to build first. A Geneanet-only
@@ -94,4 +113,8 @@ composer's Return / Shift-Return chords.
 ## Open
 
 - Price and allowance, to set from the comparison's cost per question.
-- The relay's domain.
+- The relay's domain: `assistant.mgcrea.io` in `wrangler.jsonc`, not deployed yet.
+- `ALLOW_SANDBOX` to "false" before an App Store build ships the assistant.
+- The App Store privacy label. The relay keeps no content (counts only), but whether
+  Anthropic's own retention of API traffic ends "Data Not Collected" is not decided; until it
+  is, Filiation's `PrivacyInfo.xcprivacy` declares nothing new and says so in its comment.
