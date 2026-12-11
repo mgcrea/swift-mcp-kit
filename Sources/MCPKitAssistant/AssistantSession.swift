@@ -107,6 +107,9 @@ public final class AssistantSession {
   @ObservationIgnored private let allowWrites: @MainActor () -> Bool
   @ObservationIgnored private var messages: [JSONValue] = []
   @ObservationIgnored private var task: Task<Void, Never>?
+  /// Which question's run may change the transcript. `clear()` moves it on, so a run it
+  /// cancelled, still waiting on the relay or a tool, changes nothing when it wakes.
+  @ObservationIgnored private var generation = 0
 
   /// - Parameters:
   ///   - tools: the app's MCP tool table, called in-process.
@@ -130,10 +133,13 @@ public final class AssistantSession {
     items.append(AssistantItem(.question(question)))
     appendUserContent([.object(["type": "text", "text": .string(question)])])
     isWorking = true
+    generation += 1
+    let run = generation
     task = Task { [weak self] in
-      await self?.run()
-      self?.isWorking = false
-      self?.task = nil
+      await self?.run(run)
+      guard let self, self.generation == run else { return }
+      self.isWorking = false
+      self.task = nil
     }
   }
 
@@ -145,6 +151,9 @@ public final class AssistantSession {
   /// Forgets the conversation.
   public func clear() {
     stop()
+    generation += 1
+    task = nil
+    isWorking = false
     items = []
     messages = []
     error = nil
@@ -152,7 +161,7 @@ public final class AssistantSession {
 
   // MARK: - The loop
 
-  private func run() async {
+  private func run(_ run: Int) async {
     let writes = allowWrites()
     let offered = tools.listing(allowWrites: writes)
       .filter { !configuration.withheldTools.contains($0.name) }
@@ -167,6 +176,7 @@ public final class AssistantSession {
       var finished: (content: [JSONValue], stopReason: String)?
       do {
         for try await event in transport.turn(request) {
+          guard generation == run else { return }
           switch event {
           case .text(let delta):
             reply += delta
@@ -180,6 +190,7 @@ public final class AssistantSession {
           }
         }
       } catch {
+        guard generation == run else { return }
         if Task.isCancelled {
           dropEmptyReply(at: replyIndex)
           return notice(stopped)
@@ -189,6 +200,7 @@ public final class AssistantSession {
           error as? RelayError
           ?? RelayError(code: .unavailable, message: error.localizedDescription)
       }
+      guard generation == run else { return }
       guard let finished, error == nil else {
         dropEmptyReply(at: replyIndex)
         if error == nil {
@@ -208,7 +220,8 @@ public final class AssistantSession {
 
       switch finished.stopReason {
       case "tool_use":
-        let results = await runTools(in: finished.content, allowWrites: writes)
+        let results = await runTools(in: finished.content, allowWrites: writes, run: run)
+        guard generation == run else { return }
         appendUserContent(results)
       case "refusal":
         error = RelayError(code: .refused, message: "")
@@ -225,7 +238,9 @@ public final class AssistantSession {
 
   /// Runs each tool the reply asked for, in order, and answers every one of them: a reply
   /// whose calls are not all answered cannot be followed.
-  private func runTools(in content: [JSONValue], allowWrites: Bool) async -> [JSONValue] {
+  private func runTools(
+    in content: [JSONValue], allowWrites: Bool, run: Int
+  ) async -> [JSONValue] {
     var results: [JSONValue] = []
     for block in content where block["type"]?.stringValue == "tool_use" {
       guard let id = block["id"]?.stringValue, let name = block["name"]?.stringValue else {
@@ -249,6 +264,8 @@ public final class AssistantSession {
       } else {
         result = await tools.call(name: name, arguments: input, allowWrites: allowWrites)
       }
+      // Cleared while the tool ran: the transcript it would write into is gone.
+      guard generation == run else { return results }
       if case .tool(var call) = items[index].kind {
         call.state = result.isError ? .failed : .done
         call.result = String(result.text.prefix(2_000))

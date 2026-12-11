@@ -173,6 +173,33 @@ struct AssistantSessionTests {
     #expect(session.error?.code == .noSubscription)
   }
 
+  @Test func clearingWhileAToolRunsLeavesTheNewTranscriptAlone() async throws {
+    let relay = ScriptedRelay([
+      [
+        .message(content: [toolUse("t1", "slow", .object([:]))], stopReason: "tool_use")
+      ],
+      [.message(content: [text("Late.")], stopReason: "end_turn")],
+      [.message(content: [text("Fresh.")], stopReason: "end_turn")],
+    ])
+    var tools = ToolTable()
+    tools.add(MCPTool(name: "slow", description: "Takes a while.", annotations: .readOnly)) {
+      _ in
+      try? await Task.sleep(for: .milliseconds(200))
+      return .text("Done.")
+    }
+    let session = AssistantSession(configuration: configuration, transport: relay, tools: tools)
+    session.send("Hi")
+    while !session.items.contains(where: { if case .tool = $0.kind { true } else { false } }) {
+      await Task.yield()
+    }
+    session.clear()
+    #expect(!session.isWorking)
+    try await Task.sleep(for: .milliseconds(400))
+    #expect(session.items.isEmpty)
+    #expect(session.error == nil)
+    #expect(relay.requests.count == 1)
+  }
+
   @Test func aQuestionAfterAnUnansweredOneJoinsIt() async {
     let relay = ScriptedRelay([
       [.error(RelayError(code: .unavailable, message: "Down."))],
