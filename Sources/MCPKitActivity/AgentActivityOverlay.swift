@@ -164,12 +164,7 @@ struct AgentTaskCard: View {
     }
     .padding(12)
     .frame(width: Self.width, alignment: .leading)
-    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-    .overlay(
-      RoundedRectangle(cornerRadius: 10, style: .continuous)
-        .strokeBorder(.separator, lineWidth: 0.5)
-    )
-    .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+    .activitySurface(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     .horizontalSwipe(enabled: pager.count > 1) { turn($0) }
     .onAppear { store.markSeen(task) }
     .onChange(of: task.updated) { store.markSeen(task) }
@@ -273,8 +268,7 @@ struct AgentTaskPill: View {
       .padding(.vertical, 5)
       .frame(maxWidth: AgentTaskCard.width, alignment: .leading)
       .fixedSize()
-      .background(.regularMaterial, in: Capsule())
-      .overlay(Capsule().strokeBorder(.separator, lineWidth: 0.5))
+      .activitySurface(in: Capsule(), interactive: true)
     }
     .buttonStyle(.plain)
     .help(localized("Show"))
@@ -319,6 +313,24 @@ struct AgentPhaseIcon: View {
     case .quiet: localized("Quiet")
     case .done: localized("Done")
     case .failed: localized("Failed")
+    }
+  }
+}
+
+extension View {
+  /// The card's and the pill's ground: Liquid Glass from macOS 26 and iOS 26, as the fleet's
+  /// floating chrome is (swift-support-kit's SupportKitChrome), which draws its own edge and
+  /// depth; plain glass for the card, which is no control, interactive for the pill, which is
+  /// one. Reduce Transparency and Increase Contrast are the system's to apply. Before 26, the
+  /// material and hairline the overlay had.
+  @ViewBuilder
+  func activitySurface(in shape: some Shape, interactive: Bool = false) -> some View {
+    if #available(macOS 26, iOS 26, *) {
+      glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+    } else {
+      background(.regularMaterial, in: shape)
+        .overlay(shape.stroke(.separator, lineWidth: 0.5))
+        .shadow(color: .black.opacity(interactive ? 0 : 0.12), radius: 6, y: 2)
     }
   }
 }
