@@ -38,6 +38,11 @@
     private var assistant: (title: Text, detail: Text?, action: () -> Void)?
 
     @State private var isPresented = false
+    /// The client's setup, shown in place of the rest in the compact popover (`isCompact`),
+    /// with a way back. In place rather than in a popover of its own: one opened from inside
+    /// this one lays itself over it, the assistant hidden under it and no arrow to say where
+    /// it came from (Filiation, 2026-12-12).
+    @State private var showsSetup = false
     /// The tasks agents report on, listed in the popover when the app puts its store in the
     /// environment (`.environment(store)`): an environment value rather than a parameter, so
     /// no app's call changes.
@@ -101,6 +106,8 @@
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
           popover(status)
         }
+        // Opened again, the popover starts from its first page.
+        .onChange(of: isPresented) { showsSetup = false }
       }
     }
 
@@ -118,7 +125,82 @@
       }
     }
 
-    private func popover(_ status: MCPStatus) -> some View {
+    /// With the app's own assistant above it, the server's section keeps to a switch and its
+    /// status: the guide, the client's setup and Settings become small buttons beside its
+    /// title, so that the assistant, the one thing in the popover most people can use without
+    /// an agent of their own, is not lost under the setup's text (Filiation, 2026-12-12).
+    private var isCompact: Bool { assistant != nil }
+
+    @ViewBuilder private var headerButtons: some View {
+      HStack(spacing: 10) {
+        if let guide {
+          Button {
+            isPresented = false
+            // One hop later, once the popover has gone.
+            Task { @MainActor in guide.action() }
+          } label: {
+            Image(systemName: "questionmark.circle")
+          }
+          .help(guide.title)
+          .accessibilityLabel(guide.title)
+          .accessibilityIdentifier("toolbar.mcp.guide")
+        }
+        if isAvailable, case .running = state {
+          Button {
+            showsSetup = true
+          } label: {
+            Image(systemName: "doc.on.clipboard")
+          }
+          .help(localized("Set Up a Client"))
+          .accessibilityLabel(localized("Set Up a Client"))
+          .accessibilityIdentifier("toolbar.mcp.setup")
+        }
+        if isAvailable {
+          Button {
+            isPresented = false
+            openSettings()
+          } label: {
+            Image(systemName: "gearshape")
+          }
+          .help(localized("MCP Server Settings…"))
+          .accessibilityLabel(localized("MCP Server Settings…"))
+          .accessibilityIdentifier("toolbar.mcp.settings")
+        }
+      }
+      .buttonStyle(.borderless)
+      .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder private func popover(_ status: MCPStatus) -> some View {
+      if isCompact, showsSetup, isAvailable, case .running(let port) = state {
+        setupPage(port)
+      } else {
+        mainPage(status)
+      }
+    }
+
+    private func setupPage(_ port: Int) -> some View {
+      VStack(alignment: .leading, spacing: 12) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          Button {
+            showsSetup = false
+          } label: {
+            Image(systemName: "chevron.backward")
+          }
+          .buttonStyle(.borderless)
+          .help(localized("MCP Server"))
+          .accessibilityLabel(localized("MCP Server"))
+          .accessibilityIdentifier("toolbar.mcp.setup.back")
+          Text(localized("Set Up a Client"))
+            .font(.headline)
+        }
+        setup(port)
+      }
+      .padding(16)
+      .frame(width: 340)
+    }
+
+    private func mainPage(_ status: MCPStatus) -> some View {
       VStack(alignment: .leading, spacing: 12) {
         if let assistant {
           HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -149,6 +231,10 @@
             .foregroundStyle(.secondary)
           Text(localized("MCP Server"))
             .font(.headline)
+          if isCompact {
+            Spacer()
+            headerButtons
+          }
         }
         if isAvailable {
           Toggle(localized("Run the MCP server"), isOn: $isEnabled)
@@ -166,17 +252,19 @@
             Divider()
             AgentActivityList(store: agentActivity)
           }
-          if case .running(let port) = state {
+          if !isCompact, case .running(let port) = state {
             Divider()
             setup(port)
           }
         } else {
           unavailable()
         }
-        Divider()
+        if !isCompact || !isAvailable {
+          Divider()
+        }
         // A row of its own: beside the footer's button its title was cut ("Research with an
-        // Ag…", Filiation, 2026-12-09).
-        if let guide {
+        // Ag…", Filiation, 2026-12-09). In the compact popover it is the header's question mark.
+        if !isCompact, let guide {
           Button {
             isPresented = false
             // One hop later, once the popover has gone.
@@ -186,17 +274,21 @@
           }
           .accessibilityIdentifier("toolbar.mcp.guide")
         }
-        HStack {
-          Spacer()
-          Button {
-            isPresented = false
-            openSettings()
-          } label: {
-            // The kit's words, or the app's key in the app's catalog.
-            if isAvailable {
-              Text(localized("MCP Server Settings…"))
-            } else {
-              Text(unavailableSettingsTitle)
+        // In the compact popover the header's gear opens Settings, so the footer is left only
+        // for the server not on offer, where its title is the app's way to it ("See Pro…").
+        if !isCompact || !isAvailable {
+          HStack {
+            Spacer()
+            Button {
+              isPresented = false
+              openSettings()
+            } label: {
+              // The kit's words, or the app's key in the app's catalog.
+              if isAvailable {
+                Text(localized("MCP Server Settings…"))
+              } else {
+                Text(unavailableSettingsTitle)
+              }
             }
           }
         }
@@ -220,7 +312,9 @@
   extension MCPToolbarButton {
     /// With the app's own assistant above the server (`MCPKitAssistant`): a button that opens
     /// it, such as "Ask Filiation…", and a line under it, such as the allowance left or what a
-    /// subscription gives. The button's label becomes "Agents", for both.
+    /// subscription gives. The button's label becomes "Agents", for both, and the server's
+    /// section turns compact: the guide, the client's setup and Settings move to small buttons
+    /// beside its title, and the footer goes unless the server is not on offer.
     public func assistant(_ title: Text, detail: Text? = nil, action: @escaping () -> Void) -> Self
     {
       var copy = self
