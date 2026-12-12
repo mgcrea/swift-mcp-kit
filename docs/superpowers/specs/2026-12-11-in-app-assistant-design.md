@@ -127,7 +127,13 @@ composer's Return / Shift-Return chords.
    1.16.0, relay deployed to `assistant.mgcrea.io`, Filiation merged, all 2026-12-11; checked
    live against a local relay: one question, four tool calls, $0.0034 on Haiku); TestFlight,
    which needs the subscription product created in App Store Connect first (the `.storekit`
-   file only serves Xcode).
+   file only serves Xcode). Filiation's was created on 2026-12-12 through the API (the
+   App Store Connect MCP server has no subscription tools): group "Filiation Assistant",
+   $9.99/month with Apple's equalised price in all 175 territories, en-US and fr-FR, review
+   note and a review screenshot of the subscribe sheet, READY_TO_SUBMIT. It goes to review
+   with the first version whose build carries the assistant (App Store Connect's Add for
+   Review on the version page). A driven Debug copy's subscribe sheet loaded it from the
+   sandbox at once.
 3. Calque, then the rest of the fleet.
 4. Before tuning the allowance: the Haiku/Sonnet comparison on Filiation and Calque
    (`~/Projects/apps/ai-relay-eval`), deferred on 2026-12-11 to build first. A Geneanet-only
