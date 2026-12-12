@@ -32,11 +32,17 @@ public struct AssistantPanel: View {
       header
       Divider()
       transcript
-      if let error = session.error {
-        ErrorBanner(error: error, subscribe: subscribe)
-      }
-      Divider()
-      composer
+        // The composer floats over the end of the transcript, which scrolls on under it, and
+        // what the relay refused sits as a card just above it.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+          VStack(spacing: 8) {
+            if let error = session.error {
+              ErrorBanner(error: error, subscribe: subscribe)
+            }
+            composer
+          }
+          .padding(12)
+        }
     }
     .sheet(
       isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } })
@@ -168,7 +174,9 @@ public struct AssistantPanel: View {
       }
     }
     .font(.body)
-    .padding(12)
+    .padding(.horizontal, 12)
+    .padding(.vertical, 9)
+    .assistantSurface()
     .onAppear { isComposing = true }
   }
 
@@ -306,7 +314,7 @@ private struct ErrorBanner: View {
       }
     }
     .padding(12)
-    .background(.orange.opacity(0.08))
+    .assistantSurface(tint: .orange)
   }
 
   private var message: String {
@@ -358,5 +366,34 @@ private struct ConsentSheet: View {
     .fixedSize(horizontal: false, vertical: true)
     .padding(20)
     .frame(width: 420)
+  }
+}
+
+// MARK: - Surface
+
+extension View {
+  /// The floating cards' surface, in a continuous rounded rectangle because the composer grows to
+  /// six lines: Liquid Glass on macOS and iOS 26, tinted for a warning; before 26, a material
+  /// with a hairline and a soft shadow.
+  @ViewBuilder
+  fileprivate func assistantSurface(tint: Color? = nil) -> some View {
+    let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+    // The macOS 15 CI builds with an SDK that has no glass: Swift 6.2 comes with the 26 SDKs.
+    #if compiler(>=6.2)
+      if #available(macOS 26, iOS 26, *) {
+        glassEffect(.regular.tint(tint?.opacity(0.15)), in: shape)
+      } else {
+        materialSurface(in: shape, tint: tint)
+      }
+    #else
+      materialSurface(in: shape, tint: tint)
+    #endif
+  }
+
+  private func materialSurface(in shape: some Shape, tint: Color?) -> some View {
+    background((tint ?? .clear).opacity(0.08), in: shape)
+      .background(.regularMaterial, in: shape)
+      .overlay(shape.stroke(.separator, lineWidth: 0.5))
+      .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
   }
 }
