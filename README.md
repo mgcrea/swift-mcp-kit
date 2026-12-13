@@ -320,7 +320,8 @@ green while the server does, pulsing once at each request, orange when a request
 away for its token (a client set up before a Regenerate), red when the listener failed. The
 pulse is one beat per request rather than an effect left running: an animation inside an
 `NSToolbar` item has AppKit lay the whole toolbar out at every frame.
-Its popover holds the switch, the status, and a setup section the app supplies.
+Its popover holds the switch and the status, with small buttons beside the server's title for
+the guide, the app's setup section (a page in place, with a way back) and Settings.
 
 There is no connection to call connected: each request stands alone over loopback HTTP. So the
 light reads `MCPActivity`, when a request was last served and last turned away, which the app
@@ -383,8 +384,8 @@ is one page of four steps: turn the server on, choose what the agent may see (th
 `access` view), connect a client (the app's `setup`, as in the popover, with a line that turns
 from "Waiting for an agent…" to "Claude Code connected" once a request is served), and copy one
 of the app's `MCPStarter` prompts. It turns no switch by itself; a starter that needs writes
-offers the write switch beside it. `.guide(_:action:)` on `MCPToolbarButton` adds a button to
-the popover that opens it:
+offers the write switch beside it. `.guide(_:action:)` on `MCPToolbarButton` adds a question mark
+to the popover that opens it:
 
 ```swift
 MCPToolbarButton(/* … */)
