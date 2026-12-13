@@ -14,13 +14,16 @@ public struct HTTPRelayTransport: RelayTransport {
   public var baseURL: URL
   public var credential: @Sendable () async throws -> String
   public var session: URLSession
+  /// The app's version, build and system, sent with each turn for the relay's records.
+  public var client: RelayClient
 
   public init(
-    baseURL: URL, session: URLSession = .shared,
+    baseURL: URL, session: URLSession = .shared, client: RelayClient = .current,
     credential: @escaping @Sendable () async throws -> String
   ) {
     self.baseURL = baseURL
     self.session = session
+    self.client = client
     self.credential = credential
   }
 
@@ -34,6 +37,9 @@ public struct HTTPRelayTransport: RelayTransport {
           urlRequest.setValue("text/event-stream", forHTTPHeaderField: "Accept")
           urlRequest.setValue(
             "Bearer \(try await credential())", forHTTPHeaderField: "Authorization")
+          for (field, value) in client.headers {
+            urlRequest.setValue(value, forHTTPHeaderField: field)
+          }
           urlRequest.httpBody = try JSONEncoder().encode(request)
           urlRequest.timeoutInterval = 300
 
