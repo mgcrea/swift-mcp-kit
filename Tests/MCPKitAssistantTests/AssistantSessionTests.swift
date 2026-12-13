@@ -10,8 +10,31 @@ final class ScriptedRelay: RelayTransport, @unchecked Sendable {
   private let lock = NSLock()
   private var script: [[RelayEvent]]
   private(set) var requests: [RelayTurnRequest] = []
+  /// What `skills()` answers; nil throws.
+  var catalog: AssistantSkillCatalog? = .empty
+  private(set) var catalogFetches = 0
+  /// What each `upload` answers, by the call's index; the default throws.
+  var uploaded: @Sendable (Int) throws -> URL = { _ in throw URLError(.notConnectedToInternet) }
+  private(set) var uploads: [Data] = []
 
   init(_ script: [[RelayEvent]]) { self.script = script }
+
+  func skills() async throws -> AssistantSkillCatalog {
+    let catalog = lock.withLock {
+      catalogFetches += 1
+      return self.catalog
+    }
+    guard let catalog else { throw URLError(.notConnectedToInternet) }
+    return catalog
+  }
+
+  func upload(image: Data, mimeType: String) async throws -> URL {
+    let index = lock.withLock {
+      uploads.append(image)
+      return uploads.count - 1
+    }
+    return try uploaded(index)
+  }
 
   func turn(_ request: RelayTurnRequest) -> AsyncThrowingStream<RelayEvent, any Error> {
     let events: [RelayEvent] = lock.withLock {

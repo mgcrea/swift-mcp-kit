@@ -23,7 +23,7 @@ extension HTTPRelayTransport {
   /// on every turn.
   public init(app: String, subscription: AssistantSubscription, session: URLSession = .shared) {
     self.init(
-      baseURL: AssistantRelay.url(app: app), session: session,
+      baseURL: AssistantRelay.url(app: app), app: app, session: session,
       credential: { try await subscription.credential() })
   }
 }
