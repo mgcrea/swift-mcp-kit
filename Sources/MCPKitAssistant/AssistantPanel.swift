@@ -10,26 +10,63 @@ public struct AssistantPanel: View {
   @Bindable var session: AssistantSession
   /// Shows the app's subscription offer; nil hides the button.
   let subscribe: (() -> Void)?
+  /// The subscription the panel offers in the App Store's sheet, when it was given one.
+  let subscription: AssistantSubscription?
   /// The app's privacy policy, linked from the consent sheet.
   let privacyPolicy: URL?
 
   @State private var draft = ""
   @State private var pending: String?
+  @State private var isSubscribing = false
   @AppStorage private var hasConsented: Bool
   @FocusState private var isComposing: Bool
 
+  /// A panel whose Subscribe button calls `subscribe`, for an app with an offer of its own.
   public init(session: AssistantSession, subscribe: (() -> Void)? = nil, privacyPolicy: URL? = nil)
   {
+    self.init(
+      session: session, subscribe: subscribe, subscription: nil, privacyPolicy: privacyPolicy)
+  }
+
+  /// A panel whose Subscribe button shows the App Store's sheet for `subscription`, and
+  /// closes it on a verified purchase, which the next question can use at once.
+  public init(
+    session: AssistantSession, subscription: AssistantSubscription, privacyPolicy: URL? = nil
+  ) {
+    self.init(
+      session: session, subscribe: nil, subscription: subscription, privacyPolicy: privacyPolicy)
+  }
+
+  private init(
+    session: AssistantSession, subscribe: (() -> Void)?, subscription: AssistantSubscription?,
+    privacyPolicy: URL?
+  ) {
     self.session = session
     self.subscribe = subscribe
+    self.subscription = subscription
     self.privacyPolicy = privacyPolicy
     _hasConsented = AppStorage(
       wrappedValue: false, "MCPKitAssistant.consented.\(session.configuration.app)")
   }
 
+  /// What the error card's Subscribe button does: the app's own offer, or the sheet.
+  private var offer: (() -> Void)? {
+    if let subscribe { return subscribe }
+    if subscription != nil { return { isSubscribing = true } }
+    return nil
+  }
+
   public var body: some View {
     VStack(spacing: 0) {
       header
+        // Here rather than beside the consent sheet: two sheets on one view, and only one
+        // of them shows.
+        .sheet(isPresented: $isSubscribing) {
+          if let subscription {
+            AssistantSubscribeSheet(
+              subscription: subscription, session: session, dismiss: { isSubscribing = false })
+          }
+        }
       Divider()
       transcript
         // The composer floats over the end of the transcript, which scrolls on under it, and
@@ -37,7 +74,7 @@ public struct AssistantPanel: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
           VStack(spacing: 8) {
             if let error = session.error {
-              ErrorBanner(error: error, subscribe: subscribe)
+              ErrorBanner(error: error, subscribe: offer)
             }
             composer
           }
