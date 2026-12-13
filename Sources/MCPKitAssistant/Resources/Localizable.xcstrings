@@ -151,6 +151,36 @@
         }
       }
     },
+    "Ask anything about what is open in %@. Changes are made on screen, and Undo takes them back.": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fragen Sie alles zu dem, was in %@ geöffnet ist. Änderungen erscheinen auf dem Bildschirm, und Widerrufen nimmt sie zurück."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pregunta lo que quieras sobre lo que está abierto en %@. Los cambios se hacen en pantalla, y Deshacer los revierte."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posez une question sur ce qui est ouvert dans %@. Les modifications se font à l’écran, et Annuler les défait."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiedi qualsiasi cosa su ciò che è aperto in %@. Le modifiche avvengono sullo schermo, e Annulla le annulla."
+          }
+        }
+      }
+    },
     "Assistant": {
       "extractionState": "manual",
       "generatesSymbol": false,
@@ -267,6 +297,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Modificato. Composizione › Annulla lo annulla."
+          }
+        }
+      }
+    },
+    "Changed. Undo takes it back.": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geändert. Widerrufen nimmt es zurück."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiado. Deshacer lo revierte."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifié. Annuler le défait."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modificato. Annulla lo annulla."
           }
         }
       }

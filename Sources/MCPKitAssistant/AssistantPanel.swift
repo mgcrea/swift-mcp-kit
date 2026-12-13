@@ -214,7 +214,11 @@ public struct AssistantPanel: View {
     .padding(.horizontal, 12)
     .padding(.vertical, 9)
     .assistantSurface()
-    .onAppear { isComposing = true }
+    #if os(macOS)
+      // On iOS the field waits for a tap: focusing it here would raise the keyboard at once,
+      // which pushes a sheet holding the panel to full height over the app's content.
+      .onAppear { isComposing = true }
+    #endif
   }
 
   private func submit() {
@@ -299,10 +303,19 @@ private struct ToolRow: View {
     case .done:
       Image(systemName: call.mutates ? "pencil.circle.fill" : "checkmark.circle")
         .foregroundStyle(call.mutates ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-        .help(call.mutates ? localized("Changed. Edit › Undo takes it back.") : String())
+        .help(call.mutates ? Self.undoHint : String())
     case .failed:
       Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
     }
+  }
+
+  /// How a change is taken back: the Mac's Edit menu, or iOS's Undo, which has no menu bar.
+  private static var undoHint: String {
+    #if os(macOS)
+      localized("Changed. Edit › Undo takes it back.")
+    #else
+      localized("Changed. Undo takes it back.")
+    #endif
   }
 }
 
@@ -311,16 +324,26 @@ private struct Suggestions: View {
   let suggestions: [String]
   let ask: (String) -> Void
 
+  /// The empty conversation's first words. The Mac names its window and its Edit menu; iOS
+  /// has neither, so it names the screen and Undo alone.
+  private var hint: String {
+    #if os(macOS)
+      localized(
+        "Ask anything about what is open in \(appName). Changes are made in the window, and Edit › Undo takes them back."
+      )
+    #else
+      localized(
+        "Ask anything about what is open in \(appName). Changes are made on screen, and Undo takes them back."
+      )
+    #endif
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text(
-        localized(
-          "Ask anything about what is open in \(appName). Changes are made in the window, and Edit › Undo takes them back."
-        )
-      )
-      .font(.callout)
-      .foregroundStyle(.secondary)
-      .fixedSize(horizontal: false, vertical: true)
+      Text(hint)
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
       ForEach(suggestions, id: \.self) { suggestion in
         Button {
           ask(suggestion)

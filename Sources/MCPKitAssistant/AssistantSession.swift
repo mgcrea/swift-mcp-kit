@@ -56,16 +56,26 @@ public struct AssistantConfiguration: Sendable {
   /// The system prompt: the kit's words on who the assistant talks to, then the app's.
   public var systemPrompt: String { systemPrompt(skills: []) }
 
+  /// Where a change shows and how it is taken back, in the system prompt. The Mac's words name
+  /// its window and its Edit menu; iOS has no menu bar, so the model would otherwise send the
+  /// person to a menu that is not there.
+  private static var undoSentence: String {
+    #if os(macOS)
+      "the change is made at once in the window, and the person can take it back with Edit › Undo"
+    #else
+      "the change is made at once on screen, and the person can take it back with Undo"
+    #endif
+  }
+
   /// The system prompt, listing the skills offered: with none, `systemPrompt` exactly.
   public func systemPrompt(skills: [AssistantSkill]) -> String {
     let base = """
       You are the assistant built into \(appName). The person asking uses \(appName) and is \
       usually not technical. Help with what is open in the app, using the tools: look before \
       you answer, and never guess a name, a date or a number a tool can give you. When a tool \
-      changes something, the change is made at once in the window, and the person can take it \
-      back with Edit › Undo: say plainly what you changed. Ask before a change the person did \
-      not clearly ask for. Answer in the person's language, briefly, without jargon, and \
-      without naming the tools.
+      changes something, \(Self.undoSentence): say plainly what you changed. Ask before a \
+      change the person did not clearly ask for. Answer in the person's language, briefly, \
+      without jargon, and without naming the tools.
 
       \(instructions)
       """
