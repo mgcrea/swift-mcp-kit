@@ -388,8 +388,20 @@ private struct ErrorBanner: View {
         "Try Harder's share of this month's allowance is used up. Standard answers still work.")
     case .refused:
       localized("The assistant declined to answer this. Try asking another way.")
-    case .unavailable:
+    case .unavailable, .taskUnconfigured:
       localized("The assistant could not answer: \(error.message)")
+    case .taskRefused:
+      localized("The assistant cannot do this kind of task right now. Try again later.")
+    case .taskConflict:
+      localized(
+        "This task is busy, or was already retried or closed. Wait for it to finish, then try again."
+      )
+    case .taskExhausted:
+      localized("This task used up its attempts. Start it again to try once more.")
+    case .taskHarderExhausted:
+      localized(
+        "This month's Try Harder allowance is used up, so this task cannot move to a stronger model."
+      )
     }
   }
 }

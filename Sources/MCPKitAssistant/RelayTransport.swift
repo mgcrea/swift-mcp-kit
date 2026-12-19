@@ -8,6 +8,8 @@ public protocol RelayTransport: Sendable {
   func skills() async throws -> AssistantSkillCatalog
   /// Stores a picture on the relay for the model to fetch, and answers its address.
   func upload(image: Data, mimeType: String) async throws -> URL
+  /// Tells the relay how a task ended, as the app judged it. Saying the same again is safe.
+  func reportTaskOutcome(_ report: RelayTaskOutcomeReport) async throws
 }
 
 extension RelayTransport {
@@ -15,6 +17,10 @@ extension RelayTransport {
 
   public func upload(image: Data, mimeType: String) async throws -> URL {
     throw RelayError(code: .unavailable, message: "This relay does not keep pictures.")
+  }
+
+  public func reportTaskOutcome(_ report: RelayTaskOutcomeReport) async throws {
+    throw RelayError(code: .unavailable, message: "This relay does not track tasks.")
   }
 }
 
@@ -62,7 +68,15 @@ public struct HTTPRelayTransport: RelayTransport {
           urlRequest.timeoutInterval = 300
 
           let (bytes, response) = try await session.bytes(for: urlRequest)
-          let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+          let http = response as? HTTPURLResponse
+          let status = http?.statusCode ?? 0
+          // The turn's id and attempt first, for a task's accounting: a refusal names one
+          // too, but never settles, so only an admitted turn's is passed on.
+          if (200..<300).contains(status),
+            let info = RelayTurnInfo(headers: { http?.value(forHTTPHeaderField: $0) })
+          {
+            continuation.yield(.turnStarted(info))
+          }
           var parser = ServerSentEvents()
           for try await line in bytes.lines {
             for data in parser.consume(line) {
@@ -114,9 +128,20 @@ public struct HTTPRelayTransport: RelayTransport {
     return try JSONDecoder().decode(Uploaded.self, from: data).url
   }
 
-  private func request(path: String, method: String) async throws -> URLRequest {
+  public func reportTaskOutcome(_ report: RelayTaskOutcomeReport) async throws {
+    var urlRequest = try await request(path: "v1/tasks/outcome", method: "POST", query: false)
+    urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    urlRequest.timeoutInterval = 30
+    urlRequest.httpBody = try JSONEncoder().encode(report)
+    let (data, response) = try await session.data(for: urlRequest)
+    try Self.check(response as? HTTPURLResponse, data)
+  }
+
+  private func request(path: String, method: String, query: Bool = true) async throws
+    -> URLRequest
+  {
     var url = baseURL.appending(path: path)
-    url.append(queryItems: [URLQueryItem(name: "app", value: app)])
+    if query { url.append(queryItems: [URLQueryItem(name: "app", value: app)]) }
     var urlRequest = URLRequest(url: url)
     urlRequest.httpMethod = method
     urlRequest.setValue("Bearer \(try await credential())", forHTTPHeaderField: "Authorization")
@@ -127,10 +152,18 @@ public struct HTTPRelayTransport: RelayTransport {
   }
 
   /// Throws the relay's own error for a status outside 2xx. The relay writes its refusals as
-  /// one server-sent event on every route, `data: {"type":"error",…}`.
+  /// one server-sent event on every route, `data: {"type":"error",…}`, except a task outcome's
+  /// conflict, which is JSON: `{"error":"task_conflict","message":…}`.
   static func check(_ response: HTTPURLResponse?, _ data: Data) throws {
     let status = response?.statusCode ?? 0
     guard !(200..<300).contains(status) else { return }
+    if let json = try? JSONDecoder().decode(JSONValue.self, from: data),
+      let code = json["error"]?.stringValue
+    {
+      throw RelayError(
+        code: RelayError.Code(rawValue: code) ?? .unavailable,
+        message: json["message"]?.stringValue ?? "The assistant answered \(status).")
+    }
     var parser = ServerSentEvents()
     let lines = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline)
     for line in lines {
