@@ -13,12 +13,14 @@ jobs:
       fail-fast: false
       matrix:
         # macos-15 is the package's declared floor, and that is the point: building only on
-        # the newest runner would let a macOS 26 symbol through and break the consumers that
-        # target lower. macos-latest catches the opposite failure — source that no longer
-        # compiles on the toolchain the consuming apps are actually built with.
+        # the newest runner would let a symbol newer than macOS 15 through and break the
+        # consumers that target lower. xcode-27 (macOS 27, its default Xcode 27) catches the
+        # opposite failure — source that no longer compiles on the toolchain the consuming apps
+        # are actually built with. macos-latest is no stand-in for it: GitHub keeps that image
+        # on Xcode 26, whose Swift rejects code the apps' Xcode 27 accepts.
         # The round-trip suite binds real loopback ports, so each also checks that the socket
         # setup works on that OS.
-        os: [macos-15, macos-latest]
+        os: [macos-15, xcode-27]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -33,7 +35,7 @@ jobs:
   # One runner only, and the newest one, because --strict on two swift-format versions fails
   # whenever they disagree about a file neither author nor reviewer touched.
   lint:
-    runs-on: macos-latest
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v5
       - name: Lint
@@ -43,7 +45,7 @@ jobs:
   # while every AppKit symbol is unavailable, so a fence that builds on the Mac and on iOS can
   # still break it. `swift build` cannot target it; xcodebuild can.
   catalyst:
-    runs-on: macos-latest
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v5
       - name: Build for Mac Catalyst
