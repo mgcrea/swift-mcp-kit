@@ -59,6 +59,13 @@ let package = Package(
     .library(name: "MCPKitMarkdown", targets: ["MCPKitMarkdown"]),
     .library(name: "MCPKitAssistant", targets: ["MCPKitAssistant"]),
   ],
+  dependencies: [
+    // Test-only: the official SDK's client, run against this kit's listener in
+    // `MCPKitInteropTests`. No library target depends on it, and SwiftPM does not fetch a
+    // dependency used only by a package's tests for the packages that depend on it, so the
+    // apps never resolve it.
+    .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "1.0.0")
+  ],
   targets: [
     .target(name: "MCPKit"),
     .target(name: "MCPKitLoopback", dependencies: ["MCPKit"]),
@@ -90,6 +97,12 @@ let package = Package(
     ),
     .testTarget(name: "MCPKitTests", dependencies: ["MCPKit"]),
     .testTarget(name: "MCPKitLoopbackTests", dependencies: ["MCPKitLoopback"]),
+    // The official SDK's client against a real listener, in both eras. The kit's own suites
+    // check the kit against its reading of the specification; this checks it against a client
+    // that passes the conformance suite, which is the reading agents actually run.
+    .testTarget(
+      name: "MCPKitInteropTests",
+      dependencies: ["MCPKitLoopback", .product(name: "MCP", package: "swift-sdk")]),
     .testTarget(name: "MCPKitWiringTests", dependencies: ["MCPKitWiring"]),
     // Real folders, links, pipes and bookmarks in a scratch folder, the grants in a defaults
     // suite of the test's own.

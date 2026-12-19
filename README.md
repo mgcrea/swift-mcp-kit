@@ -25,16 +25,12 @@ let listener = LoopbackListener(
 listener.start(port: 8788)
 ```
 
-## Why dual-era, and why hand-rolled
+## Why dual-era
 
-The official [swift-sdk](https://github.com/modelcontextprotocol/swift-sdk) is at 0.12.1 and
-implements `2025-11-25`; Swift was not among the Tier-1 SDKs (TypeScript, Python, Go, C#)
-that shipped `2026-07-28`. So a Swift server that wants the current revision has to write it.
-
-That is affordable because of what the revision *removed*. There is no `initialize`
-handshake, no `Mcp-Session-Id`, no GET stream and no stream resumability — a server is one
-`POST` endpoint and a pure function. `MCPKit` has no dependencies and no sockets, and the
-whole conformance suite runs offline.
+The stateless `2026-07-28` revision is cheap to serve because of what it *removed*. There is
+no `initialize` handshake, no `Mcp-Session-Id`, no GET stream and no stream resumability, so
+a server is one `POST` endpoint and a pure function. `MCPKit` has no dependencies and no
+sockets, and its whole suite runs offline.
 
 Speaking the older revisions too is not nostalgia. The `@modelcontextprotocol/sdk` in wide
 use is 1.30.0, whose `LATEST_PROTOCOL_VERSION` is `2025-11-25`. A server that spoke only the
@@ -46,6 +42,43 @@ newest revision would be correct and unusable at the same time.
 | Sessions | `Mcp-Session-Id` | `Mcp-Session-Id` | none |
 | Result envelope | plain | plain | `resultType`, `ttlMs`, `cacheScope` |
 | `structuredContent` | read, plus a text copy | read | read |
+
+## Why not the official Swift SDK
+
+The official [swift-sdk](https://github.com/modelcontextprotocol/swift-sdk)
+[reached 1.0](https://www.swift.org/blog/swift-sdk-for-mcp-reaches-1.0/) in December 2026. It
+serves `2026-07-28` and every handshake revision, passes the conformance suite as a client
+and as a server, and covers the whole specification: resources, prompts, elicitation, tasks
+and OAuth included. This kit was written while it was at 0.12.1, without the stateless
+revision, which was the first reason to write one. That reason is gone. These remain:
+
+- **No dependencies.** `MCPKit` is Foundation only. The SDK brings swift-system, swift-log,
+  swift-crypto and Yams into every app that links it.
+- **A value, not an actor.** `MCPServer` is a pure function of the request and the write
+  toggle, which is what lets the suite run with nothing bound. The SDK's `Server` and
+  transports are actors with registered handlers, and in the handshake era, sessions.
+- **The write gate and the audit line are the point of the package.** A tool hidden from the
+  listing and refused when called while writes are off, and one audit entry per request
+  naming who the token said it was. The SDK could do both through handlers of our own, and
+  those handlers are most of what is here.
+- **The listener stays either way.** The SDK's HTTP server transports open no socket, so
+  `MCPKitLoopback` (the listener, the `Host`/`Origin`/bearer checks, the Keychain token)
+  would be kept as it is.
+- **What the SDK adds, no app here serves yet.** Every consuming app offers tools only.
+  Resources, prompts, elicitation or tasks would be the reason to look again.
+- **iOS 17.** The SDK needs iOS 18.
+
+What the SDK does here is check the kit. `MCPKitInteropTests` runs its `Client` against a real
+`LoopbackListener`, once at `2026-07-28` and once through `initialize`: connecting, listing,
+calling, arguments, the write gate, an unknown tool, concurrent calls and a wrong token. It is
+a test-only dependency, and SwiftPM does not fetch a dependency used only by a package's tests
+for the packages that depend on it, so no app resolves it.
+
+Its first run found the kit's `server/discover` answering `protocolVersions` where the
+specification says `supportedVersions`. Every suite of the kit's own passed, having been
+written from the same misreading, and a client that follows the specification could not
+connect at `2026-07-28` at all. The SDK does not fall back to `initialize` on a result it
+cannot read.
 
 ## Why this is not part of `swift-support-kit`
 
@@ -502,6 +535,9 @@ it is what tells an agent to ask the person rather than look for another way in.
 
 macOS 15+ / iOS 17+, Swift 6. The floor is what the package needs — a BSD socket,
 Foundation, and `Security` for the token — not what its consumers target.
+
+Building the tests needs Swift 6.2.3 or later, because `MCPKitInteropTests` builds the
+official SDK. Its first run fetches the SDK, and it binds ports 18901 to 18920 on loopback.
 
 Mac Catalyst is supported, toolbar button and Bastion included, for an app that must be
 Catalyst on the Mac (one reading HomeKit, say). Under Catalyst the pasteboard is UIKit's, and
