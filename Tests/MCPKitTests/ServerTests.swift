@@ -37,11 +37,21 @@ struct ServerTests {
   func discover() async throws {
     let response = await server().respond(to: request("server/discover"), allowWrites: false)
     let result = try #require(response.body?["result"])
-    #expect(result["serverInfo"]?["name"] == .string("TestServer"))
-    let versions = try #require(result["protocolVersions"]?.arrayValue)
+    // At this revision the identity rides in `_meta`, not in a `serverInfo` field.
+    #expect(
+      result["_meta"]?["io.modelcontextprotocol/serverInfo"]?["name"] == .string("TestServer"))
+    #expect(result["serverInfo"] == nil)
+    // `supportedVersions`, as the specification's `DiscoverResult` spells it. The kit sent
+    // `protocolVersions` until 2026-12-19, and a client following the specification could not read it.
+    let versions = try #require(result["supportedVersions"]?.arrayValue)
+    #expect(result["protocolVersions"] == nil)
     #expect(versions.first == .string("2026-07-28"))
     #expect(versions.contains(.string("2025-11-25")))
     #expect(result["capabilities"]?["tools"] != nil)
+    #expect(result["instructions"] == .string("Numbers are UTC."))
+    // A `CacheableResult`: both fields are required.
+    #expect(result["ttlMs"] == .int(MCPServer.listingTTL))
+    #expect(result["cacheScope"] == .string("private"))
   }
 
   @Test("initialize echoes the version the client asked for")

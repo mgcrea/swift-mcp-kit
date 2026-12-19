@@ -53,7 +53,7 @@ public struct MCPServer: Sendable {
   public let instructions: String?
   public var tools: ToolTable
 
-  /// How long a client may cache `tools/list`.
+  /// How long a client may cache `tools/list` and `server/discover`.
   ///
   /// A minute. The listing changes only when a human moves the write toggle, and a client
   /// that re-reads it a minute later is not a cost worth optimising against — while a long
@@ -79,7 +79,7 @@ public struct MCPServer: Sendable {
 
     switch request.method {
     case "server/discover":
-      return complete(discovery, for: request)
+      return complete(cacheable(discovery, for: request), for: request)
 
     case "initialize":
       // Idempotent, deliberately. One server answers every editor on the machine for the
@@ -109,12 +109,20 @@ public struct MCPServer: Sendable {
 
   // MARK: - Results
 
+  /// The specification's `DiscoverResult`: `supportedVersions`, not the `protocolVersions` the
+  /// kit's `/health` reports. No `serverInfo` field: at this revision the server's identity
+  /// travels in `_meta`, which `complete` adds to every result.
+  ///
+  /// The field name was wrong here until 2026-12-19, and every suite passed, because they were all
+  /// written from the same misreading. The official Swift SDK refused the answer outright
+  /// (`MCPKitInteropTests`), and does not fall back to `initialize` on a result it cannot read.
   private var discovery: JSONValue {
-    .object([
-      "protocolVersions": .array(MCPVersion.supported.map { .string($0.rawValue) }),
+    var fields: [String: JSONValue] = [
+      "supportedVersions": .array(MCPVersion.supported.map { .string($0.rawValue) }),
       "capabilities": capabilities,
-      "serverInfo": info.json,
-    ])
+    ]
+    if let instructions { fields["instructions"] = .string(instructions) }
+    return .object(fields)
   }
 
   private func initializeResult(for request: MCPRequest) -> JSONValue {
