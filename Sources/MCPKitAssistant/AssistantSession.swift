@@ -139,13 +139,21 @@ public final class AssistantSession {
   public private(set) var error: RelayError?
   /// Whether the next questions use the stronger model.
   public var effort: RelayEffort = .standard
+  /// The task the conversation works toward, once the app started one with
+  /// `send(_:task:)`, until `clear()`.
+  public private(set) var task: AssistantTaskStatus?
+  /// Called when the model gave a task's final answer (phase `.answered`): the app checks
+  /// the result on a copy of the document, then calls `retryTask(feedback:)` or
+  /// `reportTaskOutcome(_:)`. Called whatever the task's tracking, since an untracked or
+  /// unconfigured task's drawing still wants checking.
+  @ObservationIgnored public var onTaskAnswered: (@MainActor (AssistantTaskStatus) -> Void)?
 
   public let configuration: AssistantConfiguration
   @ObservationIgnored private let transport: any RelayTransport
   @ObservationIgnored private let tools: ToolTable
   @ObservationIgnored private let allowWrites: @MainActor () -> Bool
   @ObservationIgnored private var messages: [JSONValue] = []
-  @ObservationIgnored private var task: Task<Void, Never>?
+  @ObservationIgnored private var runTask: Task<Void, Never>?
   /// Which question's run may change the transcript. `clear()` moves it on, so a run it
   /// cancelled, still waiting on the relay or a tool, changes nothing when it wakes.
   @ObservationIgnored private var generation = 0
@@ -154,6 +162,9 @@ public final class AssistantSession {
   /// fetch succeeds: a failed one (no subscription yet, no network, a Stop) is tried again
   /// at the next question, which until then has no skills.
   @ObservationIgnored private var catalog: AssistantSkillCatalog?
+  // Only a pause for input carries a skill across sends. Recheck eligibility on resume.
+  @ObservationIgnored private var pendingSkill: String?
+  @ObservationIgnored private var activeSkill: String?
   /// What a loaded skill set for the rest of the question.
   @ObservationIgnored private var questionEffort: RelayEffort?
   @ObservationIgnored private var questionMaxTurns: Int?
@@ -163,6 +174,11 @@ public final class AssistantSession {
   @ObservationIgnored private var harderRefused = false
   /// The pictures stored on the relay, by address, to store again before their day is out.
   @ObservationIgnored private var uploads: [URL: Upload] = [:]
+  /// The `retryOf` the next run's first turn carries: set by `retryTask(feedback:)` only.
+  @ObservationIgnored private var pendingRetryOf: UUID?
+  /// How this question's run ended, for the task's phase.
+  @ObservationIgnored private var runAnswered = false
+  @ObservationIgnored private var runPaused = false
   /// The clock, which tests set.
   @ObservationIgnored var now: @MainActor () -> Date = { Date() }
 
@@ -187,26 +203,138 @@ public final class AssistantSession {
   }
 
   /// Asks a question, and answers it with as many model turns and tool calls as it takes.
+  /// While a task is open (started with `send(_:task:)`, not yet reported), the question
+  /// continues it: a correction, or the answer to a skill's question.
   public func send(_ question: String) {
     let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !question.isEmpty, !isWorking else { return }
-    error = nil
+    if task?.isOpen == false { task = nil }
     items.append(AssistantItem(.question(question)))
-    appendUserContent([.object(["type": "text", "text": .string(question)])])
+    begin([.object(["type": "text", "text": .string(question)])])
+  }
+
+  /// Asks a question that works toward `task`: its turns carry the task to the relay, which
+  /// runs them on the type's policy. The same task again continues it; another one starts it,
+  /// leaving the one before unreported.
+  ///
+  /// A relay with no policy for the type answers `task_unconfigured` before any model runs:
+  /// the question is then asked again as an ordinary one, the only refusal the kit falls back
+  /// from. Every other task refusal stops the question.
+  public func send(_ question: String, task: AssistantTask) {
+    let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, !isWorking else { return }
+    if self.task?.task.id != task.id || self.task?.isOpen == false {
+      self.task = AssistantTaskStatus(task: task, tracking: .pending, phase: .running)
+    }
+    send(trimmed)
+  }
+
+  /// Asks the model to try a task again once the app found its answer invalid: `feedback`,
+  /// what the app's checks found, goes to the model as the next turn, naming the last
+  /// settled turn as the one retried (`retryOf`), which starts the task's next attempt.
+  ///
+  /// Nothing is replayed: no tool call of the earlier attempt runs again, and the model is
+  /// told to read the document before changing it. Answers false, sending nothing, unless the
+  /// task is tracked and answered (`canRetry`).
+  @discardableResult
+  public func retryTask(feedback: String) -> Bool {
+    let feedback = feedback.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !isWorking, let status = task, status.canRetry, let last = status.lastTurnID,
+      !feedback.isEmpty
+    else { return false }
+    pendingRetryOf = last
+    notice(localized("The result did not pass the app's checks. Trying again."))
+    begin([
+      .object([
+        "type": "text",
+        "text": .string(
+          "[App validation: the app checked the result of your last answer and it does not pass. "
+            + "Changes already made stay made: never repeat one. Read the current document "
+            + "first, then fix only what the checks name.]\n\n" + feedback),
+      ])
+    ])
+    return true
+  }
+
+  /// Tells the relay how the task ended, as the app judged it, and closes it: `.succeeded`
+  /// only once the app verified the requested result, `.rejected` when the person declined
+  /// the proposal, `.cancelled` when they stopped it. Saying the same again is safe.
+  ///
+  /// Answers whether the relay was told: false, sending nothing, when it does not account for
+  /// the task (`canReport` is false: untracked, unconfigured, or no turn settled). Throws the
+  /// relay's error, or `task_conflict` while a question of the task is still running; the
+  /// task stays open when it throws.
+  @discardableResult
+  public func reportTaskOutcome(_ outcome: AssistantTaskOutcome) async throws -> Bool {
+    guard var status = task else { return false }
+    if case .running = status.phase {
+      throw RelayError(
+        code: .taskConflict, message: localized("The task is still running. Stop it first."))
+    }
+    guard status.canReport, let turn = status.lastTurnID else {
+      if status.isOpen {
+        status.phase = .reported(outcome)
+        task = status
+      }
+      return false
+    }
+    try await transport.reportTaskOutcome(
+      RelayTaskOutcomeReport(
+        app: configuration.app, id: status.task.id, turnId: turn, outcome: outcome))
+    // A clear() or another task while the report was out: that status is no longer this one.
+    guard task?.task.id == status.task.id else { return true }
+    status = task ?? status
+    status.phase = .reported(outcome)
+    task = status
+    return true
+  }
+
+  /// Starts a run with `content` as the person's next message.
+  private func begin(_ content: [JSONValue]) {
+    error = nil
+    appendUserContent(content)
+    if var status = task {
+      status.phase = .running
+      task = status
+    }
     isWorking = true
     generation += 1
     let run = generation
-    task = Task { [weak self] in
+    self.runTask = Task { [weak self] in
       await self?.run(run)
       guard let self, self.generation == run else { return }
       self.isWorking = false
-      self.task = nil
+      self.runTask = nil
+      self.finishTask()
     }
   }
 
+  /// The task's phase once a run ended, and the app told of an answer.
+  private func finishTask() {
+    pendingRetryOf = nil
+    guard var status = task, case .running = status.phase else { return }
+    if let error, Self.taskRefusals.contains(error.code) {
+      status.phase = .refused(error)
+    } else if runAnswered {
+      status.phase = .answered
+    } else if runPaused {
+      status.phase = .awaitingPerson
+    } else {
+      status.phase = .interrupted
+    }
+    task = status
+    if status.phase == .answered { onTaskAnswered?(status) }
+  }
+
+  /// The refusals that end a task's question as the task's own: `task_unconfigured` too,
+  /// once the relay admitted a turn of the task and so no longer falls back from it.
+  static let taskRefusals: Set<RelayError.Code> = [
+    .taskUnconfigured, .taskRefused, .taskConflict, .taskExhausted, .taskHarderExhausted,
+  ]
+
   /// Stops the question being answered. A tool already running finishes; nothing after it runs.
   public func stop() {
-    task?.cancel()
+    runTask?.cancel()
   }
 
   /// Drops the last question's error, once its cause is gone: after a subscription is bought
@@ -215,15 +343,28 @@ public final class AssistantSession {
     error = nil
   }
 
-  /// Forgets the conversation.
+  /// Forgets the conversation. An open task the relay tracks is reported `.cancelled`, best
+  /// effort and without waiting: the person dropped it. One whose question is still running
+  /// is not, as the relay would refuse it until the stopped turn settles; nor is `stop()`
+  /// ever a report, since the person may go on with the task after it.
   public func clear() {
+    if let status = task, status.canReport, let turn = status.lastTurnID {
+      let report = RelayTaskOutcomeReport(
+        app: configuration.app, id: status.task.id, turnId: turn, outcome: .cancelled)
+      let transport = transport
+      Task { try? await transport.reportTaskOutcome(report) }
+    }
     stop()
     generation += 1
+    runTask = nil
     task = nil
+    pendingRetryOf = nil
     isWorking = false
     items = []
     messages = []
     error = nil
+    pendingSkill = nil
+    activeSkill = nil
     catalog = nil
     uploads = [:]
   }
@@ -244,28 +385,47 @@ public final class AssistantSession {
     // away the ones that draw.
     let skills = offeredSkills(offered: listed)
     var offered = listed.map(RelayTool.init)
-    if !skills.isEmpty { offered.append(RelayTool(Self.loadSkillTool)) }
+    if !skills.isEmpty {
+      offered.append(RelayTool(Self.askSkillTool))
+      offered.append(RelayTool(Self.loadSkillTool))
+    }
     let system = configuration.systemPrompt(skills: skills)
-    questionEffort = nil
-    questionMaxTurns = nil
+    let resumed = skills.first { $0.name == pendingSkill }
+    pendingSkill = nil
+    activeSkill = resumed?.name
+    questionEffort = resumed?.effort
+    questionMaxTurns = resumed?.maxTurns
+    var retried = false
     questionTurns = 0
     harderRefused = false
+    runAnswered = false
+    runPaused = false
+    var retryOf = pendingRetryOf
+    pendingRetryOf = nil
     while questionTurns < turnLimit {
       questionTurns += 1
       guard !Task.isCancelled else { return notice(stopped) }
       await refreshUploads(run)
       guard generation == run else { return }
+      // The task rides on every turn of the question, tool results included; `retryOf` only
+      // on the first turn of a retry, which starts the next attempt.
+      let taskRef =
+        task.flatMap { $0.tracking == .unconfigured ? nil : $0.task.ref(retryOf: retryOf) }
+      retryOf = nil
       let request = RelayTurnRequest(
         app: configuration.app, system: system, tools: offered, messages: messages,
-        effort: currentEffort)
+        effort: currentEffort, task: taskRef)
       let replyIndex = items.count
       items.append(AssistantItem(.reply("")))
       var reply = ""
       var finished: (content: [JSONValue], stopReason: String)?
+      var admitted: RelayTurnInfo?
       do {
         for try await event in transport.turn(request) {
           guard generation == run else { return }
           switch event {
+          case .turnStarted(let info):
+            admitted = info
           case .text(let delta):
             reply += delta
             items[replyIndex].kind = .reply(reply)
@@ -289,10 +449,25 @@ public final class AssistantSession {
           ?? RelayError(code: .unavailable, message: error.localizedDescription)
       }
       guard generation == run else { return }
+      // A task type with no policy is refused before any model runs: the same request goes
+      // again without the task, as an ordinary turn, and so does the rest of the conversation.
+      // Only before the relay admitted any turn of the task, and never for a retry: a task
+      // it already accounts for is never moved off its policy.
+      if error?.code == .taskUnconfigured, taskRef != nil, taskRef?.retryOf == nil,
+        var status = task, status.tracking == .pending
+      {
+        error = nil
+        status.tracking = .unconfigured
+        task = status
+        dropEmptyReply(at: replyIndex)
+        questionTurns -= 1
+        continue
+      }
       // The relay refuses a Try Harder turn once its share of the allowance is spent, before
       // the model runs, so asking again with the standard model loses nothing. The toggle
-      // goes off, and the transcript says why.
-      if error?.code == .harderExhausted, currentEffort == .harder {
+      // goes off, and the transcript says why. Never for a task's turn: its model is the
+      // policy's, and a refused escalation is the task's own refusal.
+      if error?.code == .harderExhausted, currentEffort == .harder, taskRef == nil {
         error = nil
         effort = .standard
         harderRefused = true
@@ -305,6 +480,49 @@ public final class AssistantSession {
         if error == nil {
           error = RelayError(code: .unavailable, message: localized("The answer was cut off."))
         }
+        return
+      }
+      if taskRef != nil { settle(admitted) }
+
+      // Never retain an incomplete tool_use block or execute any of its siblings.
+      // Retry once from the last complete exchange. Prior tool results remain in history.
+      if finished.stopReason == "max_tokens" {
+        items.remove(at: replyIndex)
+        guard !retried, questionTurns < turnLimit, !Task.isCancelled else {
+          pendingSkill = activeSkill
+          error = RelayError(code: .unavailable, message: localized("The answer was cut off."))
+          return
+        }
+        retried = true
+        notice(localized("The answer was cut off. Retrying in smaller steps."))
+        appendUserContent([
+          [
+            "type": "text",
+            "text":
+              "[Client recovery: output limit reached. No calls from the interrupted response ran. Keep the same scope and permissions. Do not repeat completed edits. Check current state first and use a much smaller batch or a shorter answer.]",
+          ]
+        ])
+        continue
+      }
+      // A pause is a single question, not a document operation. Store it as ordinary
+      // assistant text so the next user response cannot leave an unanswered tool call.
+      if finished.stopReason == "tool_use", let activeSkill,
+        finished.content.filter({ $0["type"] == "tool_use" }).count == 1,
+        let ask = finished.content.first(where: {
+          $0["type"] == "tool_use" && $0["name"] == "ask_skill_question"
+        }),
+        let prompt = ask["input"]?["question"]?.stringValue?.trimmingCharacters(
+          in: .whitespacesAndNewlines),
+        !prompt.isEmpty
+      {
+        let question = [Self.text(of: finished.content), prompt].filter { !$0.isEmpty }.joined(
+          separator: "\n\n")
+        items[replyIndex].kind = .reply(question)
+        messages.append([
+          "role": "assistant", "content": [["type": "text", "text": .string(question)]],
+        ])
+        pendingSkill = activeSkill
+        runPaused = true
         return
       }
 
@@ -328,6 +546,7 @@ public final class AssistantSession {
         error = RelayError(code: .refused, message: "")
         return
       default:
+        runAnswered = true
         return
       }
     }
@@ -335,6 +554,21 @@ public final class AssistantSession {
     notice(
       localized(
         "Stopped after \(steps) steps without finishing. Ask to go on, or ask something narrower."))
+  }
+
+  /// A task's turn settled: the relay's id for it becomes the one a retry or an outcome
+  /// names. A relay that named no attempt does not account for the task.
+  private func settle(_ admitted: RelayTurnInfo?) {
+    guard var status = task else { return }
+    if let admitted {
+      status.lastTurnID = admitted.id
+      if let attempt = admitted.taskAttempt {
+        status.attempt = attempt
+        status.tracking = .tracked
+      }
+    }
+    if status.tracking == .pending { status.tracking = .untracked }
+    task = status
   }
 
   /// The turns this question may take: the app's, or those a loaded skill allows after it.
@@ -351,6 +585,12 @@ public final class AssistantSession {
   private var skillCatalog: AssistantSkillCatalog { catalog ?? .empty }
 
   // MARK: - Skills
+
+  static let askSkillTool = MCPTool(
+    name: "ask_skill_question",
+    description:
+      "When a loaded skill needs clarification or confirmation, call this alone with the full question and proposal in the person's language. This pauses until the person answers and resumes that skill. Never use for a final report.",
+    properties: ["question": ["type": "string"]], required: ["question"], annotations: .readOnly)
 
   static let loadSkillName = "load_skill"
 
@@ -403,7 +643,10 @@ public final class AssistantSession {
       }
       return .text(text)
     }
-    if let effort = skill.effort { questionEffort = effort }
+    guard activeSkill != skill.name else { return .text(skill.body) }
+    activeSkill = skill.name
+    questionEffort = skill.effort
+    questionMaxTurns = nil
     // Counted from here: the turns already taken are not the skill's.
     if let maxTurns = skill.maxTurns { questionMaxTurns = questionTurns + maxTurns }
     return .text(skill.body)

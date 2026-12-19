@@ -456,3 +456,84 @@ struct RelayAnswerTests {
     #expect(catalog.skills.first?.references == ["references/a.md": "A"])
   }
 }
+
+extension AssistantSkillsTests {
+  @Test func aConfirmationKeepsTheSkillUntilTheFinalAnswer() async {
+    let relay = ScriptedRelay([
+      calls("1", "load_skill", ["name": "draw"]),
+      calls("2", "ask_skill_question", ["question": "Use 4 m?"]),
+      calls("3", "look"), end("Done"), end("Other"),
+    ])
+    relay.catalog = catalog([skill("draw", requires: ["edit"], effort: .harder, maxTurns: 8)])
+    let session = AssistantSession(configuration: base, transport: relay, tools: table())
+    session.send("Draw")
+    await answered(session)
+    #expect(session.items.last?.kind == .reply("Use 4 m?"))
+    session.send("Yes")
+    await answered(session)
+    session.send("Other")
+    await answered(session)
+    #expect(relay.requests.map(\.effort) == [.standard, .harder, .harder, .harder, .standard])
+    #expect(session.effort == .standard)
+  }
+
+  @Test func aCutOffWriteIsDiscardedWithOneRetry() async {
+    let cut: [RelayEvent] = [
+      .message(content: [toolUse("partial", "edit", [:])], stopReason: "max_tokens")
+    ]
+    let relay = ScriptedRelay([cut, cut, end("Recovered")])
+    let session = AssistantSession(configuration: base, transport: relay, tools: table())
+    session.send("Draw")
+    await answered(session)
+    #expect(session.error != nil)
+    #expect(relay.requests.count == 2)
+    #expect(!session.items.contains { if case .tool = $0.kind { true } else { false } })
+    session.send("Retry")
+    await answered(session)
+    #expect(session.items.last?.kind == .reply("Recovered"))
+    let history = String(describing: relay.requests.last?.messages)
+    #expect(!history.contains("partial"))
+  }
+}
+
+extension AssistantSkillsTests {
+  @Test func aCutAfterAnEditDoesNotReplayIt() async {
+    let relay = ScriptedRelay([
+      calls("1", "edit"),
+      [
+        .text("partial"),
+        .message(content: [text("partial"), toolUse("2", "edit", [:])], stopReason: "max_tokens"),
+      ],
+      end("Done"),
+    ])
+    let session = AssistantSession(configuration: base, transport: relay, tools: table())
+    session.send("Draw")
+    await answered(session)
+    #expect(session.error == nil)
+    #expect(session.items.last?.kind == .reply("Done"))
+    let edits = session.items.filter {
+      if case .tool(let call) = $0.kind { call.name == "edit" } else { false }
+    }
+    #expect(edits.count == 1)
+    let blocks = relay.requests.last?.messages.last?["content"]?.arrayValue
+    #expect(blocks?.first?["tool_use_id"] == "1")
+    #expect(blocks?.last?["text"]?.stringValue?.contains("Client recovery") == true)
+  }
+
+  @Test func clearingTheConversationDropsThePendingConfirmation() async {
+    let relay = ScriptedRelay([
+      calls("1", "load_skill", ["name": "draw"]),
+      calls("2", "ask_skill_question", ["question": "Continue?"]),
+      end("New chat"),
+    ])
+    relay.catalog = catalog([skill("draw", requires: ["edit"], effort: .harder)])
+    let session = AssistantSession(configuration: base, transport: relay, tools: table())
+    session.send("Draw")
+    await answered(session)
+    session.clear()
+    session.send("Hi")
+    await answered(session)
+    #expect(relay.requests.last?.effort == .standard)
+    #expect(relay.requests.last?.messages.count == 1)
+  }
+}
