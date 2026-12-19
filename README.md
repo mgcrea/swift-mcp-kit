@@ -66,11 +66,14 @@ revision, which was the first reason to write one. That reason is gone. These re
   would be kept as it is.
 - **What the SDK adds, no app here serves yet.** Every consuming app offers tools only.
   Resources, prompts, elicitation or tasks would be the reason to look again.
-- **iOS 17.** The SDK needs iOS 18.
+- **iOS 17, for what it is worth.** The SDK needs iOS 18. Every consuming app targets iOS 26,
+  so this weighs least.
 
 What the SDK does here is check the kit. `MCPKitInteropTests` runs its `Client` against a real
 `LoopbackListener`, once at `2026-07-28` and once through `initialize`: connecting, listing,
-calling, arguments, the write gate, an unknown tool, concurrent calls and a wrong token. It is
+calling, arguments, the write gate, an unknown tool, concurrent calls, `ping`, the advertised
+capabilities and a wrong token. The SDK always asks for `2025-11-25`, so `2025-06-18` is
+covered by raw requests in `RoundTripTests` instead. It is
 a test-only dependency, and SwiftPM does not fetch a dependency used only by a package's tests
 for the packages that depend on it, so no app resolves it.
 

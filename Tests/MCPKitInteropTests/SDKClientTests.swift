@@ -19,6 +19,13 @@ struct SDKClientTests {
 
   private static let token = "interop-token-do-not-ship"
 
+  /// No 2025-06-18 era: SDK 1.0.0 cannot open there against this kit. `Client` sends
+  /// `initialize` with `Version.latestHandshake` (2025-11-25) whatever the configuration, and
+  /// accepts an older version only when the server answers with one. The kit echoes the
+  /// version asked for, read from the body. `HTTPClientTransport(protocolVersion:)` sets only
+  /// the `MCP-Protocol-Version` header before negotiation, which the kit does not read for
+  /// `initialize`. Rewriting the body in `requestModifier` would test a client that does not
+  /// exist. `RoundTripTests` covers 2025-06-18 over the wire with raw requests instead.
   enum Era: String, CaseIterable, CustomTestStringConvertible {
     case stateless, handshake
 
@@ -222,6 +229,55 @@ struct SDKClientTests {
           for try await answer in group { answers.insert(answer) }
           #expect(answers == Set((0..<8).map { "call \($0)" }))
         }
+      }
+    }
+  }
+
+  /// `Client.ping()` sends a real `ping` on a handshake connection. The 2025-11-25 schema
+  /// says the receiver MUST answer it; the kit used to answer -32601.
+  @Test("The SDK's ping is answered in the handshake era")
+  func handshakePing() async throws {
+    try await withServer(port: 18_921) { endpoint in
+      try await withClient(endpoint, era: .handshake) { client, info in
+        #expect(info.protocolVersion == Version.v2025_11_25)
+        try await client.ping()
+        // Twice, to show the first left nothing behind.
+        try await client.ping()
+      }
+    }
+  }
+
+  /// At 2026-07-28 `Client.ping()` never sends `ping`, which that revision removed: it sends
+  /// `server/discover` instead, the stateless way to ask whether a server is there, so it
+  /// succeeds. A raw `ping` still goes out unchecked (the SDK refuses nothing locally), and the
+  /// kit refuses it with -32601, as the SDK's own server does.
+  @Test("At 2026-07-28 the SDK pings with server/discover, and a raw ping is refused")
+  func statelessPing() async throws {
+    try await withServer(port: 18_922) { endpoint in
+      try await withClient(endpoint, era: .stateless) { client, info in
+        #expect(info.protocolVersion == Version.v2026_07_28)
+        try await client.ping()
+        await #expect {
+          _ = try await client.send(Ping.request()).value
+        } throws: { error in
+          guard case .methodNotFound = error as? MCPError else { return false }
+          return true
+        }
+      }
+    }
+  }
+
+  /// The kit has no channel for `notifications/tools/list_changed`. The SDK's `listChanged` is
+  /// a `Bool` that decodes an absent key as `false`, so this cannot tell absent from `false`;
+  /// the unit suite checks the key is absent.
+  @Test("The SDK sees no tools.listChanged", arguments: Era.allCases)
+  func noListChanged(era: Era) async throws {
+    let port = era == .stateless ? 18_923 : 18_924
+    try await withServer(port: port) { endpoint in
+      try await withClient(endpoint, era: era) { _, info in
+        #expect(info.protocolVersion == era.expectedVersion)
+        let tools = try #require(info.capabilities.tools)
+        #expect(tools.listChanged == false)
       }
     }
   }

@@ -82,6 +82,84 @@ struct ServerTests {
     }
   }
 
+  /// The kit has no channel for `notifications/tools/list_changed`: GET is 405, and there is
+  /// no `subscriptions/listen`. Advertising `listChanged` promised a notification that never
+  /// came, and a client trusting it would never re-read the listing after the write toggle.
+  @Test("Neither discovery nor initialize advertises tools.listChanged")
+  func noListChanged() async throws {
+    let discover = await server().respond(to: request("server/discover"), allowWrites: false)
+    let initialize = await server().respond(
+      to: request(
+        "initialize", version: .v20251125, params: ["protocolVersion": "2025-11-25"]),
+      allowWrites: false)
+    for response in [discover, initialize] {
+      let tools = try #require(response.body?["result"]?["capabilities"]?["tools"])
+      // Absent, not `false`: `false` is the default, and the wire has no reason to carry it.
+      #expect(tools == .object([:]))
+      #expect(tools["listChanged"] == nil)
+    }
+  }
+
+  // MARK: - Ping
+
+  /// 2025-06-18 and 2025-11-25 say the receiver MUST respond promptly to `ping`, with an
+  /// empty result. Until 2026-12-19 the kit told a client pinging it that the method did not
+  /// exist, which a keep-alive reads as a dead server.
+  @Test("A handshake-era ping gets an empty result", arguments: [MCPVersion.v20251125, .v20250618])
+  func handshakePing(_ version: MCPVersion) async throws {
+    let response = await server().respond(to: request("ping", version: version), allowWrites: false)
+    #expect(response.httpStatus == 200)
+    #expect(response.body?["error"] == nil)
+    let result = try #require(response.body?["result"])
+    // The kit adds nothing: `resultType` is not in these revisions, and the optional `_meta`
+    // is the stateless envelope's, which the handshake era does not get.
+    #expect(result == .object([:]))
+    #expect(result["resultType"] == nil)
+    #expect(result["_meta"] == nil)
+  }
+
+  /// A ping before `initialize` has no version to send: no header, no `_meta`. The handshake
+  /// revisions allow exactly that ping, so it parses, as the newest handshake revision.
+  @Test("A ping that states no version parses, as the newest handshake revision")
+  func versionlessPing() async throws {
+    let body: JSONValue = ["jsonrpc": "2.0", "id": 7, "method": "ping"]
+    let parsed = Dialect.parse(headers: HTTPHeaders([:]), body: try JSONEncoder().encode(body))
+    let request = try #require(try? parsed.get())
+    #expect(request.version == .latestHandshake)
+    let response = await server().respond(to: request, allowWrites: false)
+    #expect(response.httpStatus == 200)
+    #expect(response.body?["result"] == .object([:]))
+  }
+
+  /// Any other request that states no version is still refused: only `ping` may come first.
+  @Test("A tools/list that states no version is still refused")
+  func versionlessListRefused() async throws {
+    let body: JSONValue = ["jsonrpc": "2.0", "id": 8, "method": "tools/list"]
+    let parsed = Dialect.parse(headers: HTTPHeaders([:]), body: try JSONEncoder().encode(body))
+    #expect(throws: (any Error).self) { try parsed.get() }
+  }
+
+  /// 2026-07-28 removed `ping`. The refusal lives in `Dialect.parse`, not in `respond` (which
+  /// would answer it), so this checks that the parse refuses it before `respond` is reached.
+  @Test("A stateless ping is method-not-found")
+  func statelessPing() async throws {
+    let body: JSONValue = [
+      "jsonrpc": "2.0", "id": 1, "method": "ping",
+      "params": [
+        "_meta": [
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": ["name": "T", "version": "1"],
+          "io.modelcontextprotocol/clientCapabilities": [:],
+        ]
+      ],
+    ]
+    let headers = HTTPHeaders(["mcp-protocol-version": "2026-07-28", "mcp-method": "ping"])
+    let parsed = Dialect.parse(headers: headers, body: try JSONEncoder().encode(body))
+    let fault = try #require(parsed.failure)
+    #expect(fault.code == .methodNotFound)
+    #expect(fault.frame["error"]?["code"] == .int(-32601))
+  }
+
   // MARK: - Stateless envelope
 
   @Test("A stateless result carries resultType and serverInfo")

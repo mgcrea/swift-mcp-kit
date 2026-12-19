@@ -154,6 +154,34 @@ struct RoundTripTests {
     }
   }
 
+  /// The official Swift SDK always asks for 2025-11-25, so `MCPKitInteropTests` cannot reach
+  /// the oldest revision over the wire. A client that asks for 2025-06-18 gets it, and a ping
+  /// in that revision is answered: it says the receiver MUST respond promptly, with `{}`.
+  @Test("A 2025-06-18 initialize, then a ping in that revision")
+  func oldestHandshakePing() async throws {
+    try await withServer(port: 18_816) { port in
+      let (status, json) = try await post(
+        port: port,
+        body: [
+          "jsonrpc": "2.0", "id": 1, "method": "initialize",
+          "params": [
+            "protocolVersion": "2025-06-18", "capabilities": [:],
+            "clientInfo": ["name": "OldSDK", "version": "1.13.0"],
+          ],
+        ])
+      #expect(status == 200)
+      #expect(json?["result"]?["protocolVersion"] == .string("2025-06-18"))
+
+      let (pingStatus, pingJSON) = try await post(
+        port: port, body: ["jsonrpc": "2.0", "id": 2, "method": "ping"],
+        headers: ["MCP-Protocol-Version": "2025-06-18"])
+      #expect(pingStatus == 200)
+      #expect(pingJSON?["id"] == .int(2))
+      #expect(pingJSON?["error"] == nil)
+      #expect(pingJSON?["result"] == .object([:]))
+    }
+  }
+
   @Test("No token is 401")
   func unauthorized() async throws {
     try await withServer(port: 18_804) { port in

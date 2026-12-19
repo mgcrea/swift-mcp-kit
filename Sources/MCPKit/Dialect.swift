@@ -170,6 +170,12 @@ public enum Dialect {
     // decide, so refusing one over a missing header would be pedantry with no reader.
     if id == nil { return .success(.latestHandshake) }
 
+    // A ping is the one request the handshake revisions allow before `initialize` has been
+    // answered, which is exactly when a client has no version to put in a header. Answered as
+    // the newest handshake revision: a stateless client always states its version, and an
+    // empty result reads the same in every revision that has `ping`.
+    if method == "ping" { return .success(.latestHandshake) }
+
     return .failure(.unsupportedVersion(nil, id: id))
   }
 

@@ -66,8 +66,15 @@ public struct MCPServer: Sendable {
     self.tools = tools
   }
 
+  /// Tools, and no `listChanged`. The listing does change, when the person moves the write
+  /// toggle, but this server has no way to say so: the handshake era would need the GET stream
+  /// (refused with 405 here), and 2026-07-28 delivers `notifications/tools/list_changed` only on
+  /// a `subscriptions/listen` stream, which this server does not offer. Advertising it promised a
+  /// notification that never came. Clients re-read the listing on their own: at 2026-07-28 after
+  /// `ttlMs`, and a call to a tool the toggle has since hidden is refused with a sentence saying
+  /// which switch to turn on.
   public var capabilities: JSONValue {
-    .object(["tools": .object(["listChanged": .bool(true)])])
+    .object(["tools": .object([:])])
   }
 
   public func respond(to request: MCPRequest, allowWrites: Bool) async -> MCPResponse {
@@ -86,6 +93,13 @@ public struct MCPServer: Sendable {
       // whole life of the app, so a guard that allowed this once would refuse the second
       // client for no reason except that it arrived second.
       return complete(initializeResult(for: request), for: request)
+
+    case "ping":
+      // Handshake era only: the 2026-07-28 revision has no `ping`, and `Dialect` refuses it
+      // there before it reaches this switch. Before that revision the receiver MUST answer
+      // promptly, with an empty result, and a client that pings to see whether the server is
+      // still there was told the method did not exist.
+      return complete(.object([:]), for: request)
 
     case "tools/list":
       let listing: JSONValue = .object([
