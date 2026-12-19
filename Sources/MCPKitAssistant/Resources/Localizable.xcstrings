@@ -601,6 +601,36 @@
         }
       }
     },
+    "The answer was cut off. Retrying in smaller steps.": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Antwort wurde abgeschnitten. Erneuter Versuch in kleineren Schritten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La respuesta se interrumpió. Reintentando en pasos más pequeños."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La réponse a été interrompue. Nouvel essai par étapes plus courtes."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La risposta è stata interrotta. Nuovo tentativo con passaggi più brevi."
+          }
+        }
+      }
+    },
     "The answer was cut off.": {
       "extractionState": "manual",
       "generatesSymbol": false,
@@ -897,6 +927,186 @@
           "stringUnit": {
             "state": "translated",
             "value": "Usa un modello più potente per le prossime domande. Consuma più credito."
+          }
+        }
+      }
+    },
+    "The assistant cannot do this kind of task right now. Try again later.": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Assistent kann diese Art von Aufgabe gerade nicht erledigen. Versuchen Sie es später noch einmal."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El asistente no puede hacer este tipo de tarea ahora mismo. Inténtalo más tarde."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’assistant ne peut pas faire ce type de tâche pour le moment. Réessayez plus tard."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’assistente non può svolgere questo tipo di attività in questo momento. Riprova più tardi."
+          }
+        }
+      }
+    },
+    "This task is busy, or was already retried or closed. Wait for it to finish, then try again.": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Aufgabe läuft gerade, oder sie wurde schon wiederholt oder abgeschlossen. Warten Sie, bis sie fertig ist, und versuchen Sie es dann noch einmal."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta tarea está en curso, o ya se reintentó o se cerró. Espera a que termine y vuelve a intentarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette tâche est en cours, ou a déjà été relancée ou close. Attendez qu’elle se termine, puis réessayez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa attività è in corso, oppure è già stata ritentata o chiusa. Attendi che finisca, poi riprova."
+          }
+        }
+      }
+    },
+    "This task used up its attempts. Start it again to try once more.": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Aufgabe hat ihre Versuche aufgebraucht. Starten Sie sie neu, um es noch einmal zu versuchen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta tarea agotó sus intentos. Empiézala de nuevo para intentarlo otra vez."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette tâche a épuisé ses essais. Recommencez-la pour essayer encore."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa attività ha esaurito i tentativi. Ricominciala per provare ancora."
+          }
+        }
+      }
+    },
+    "This month's Try Harder allowance is used up, so this task cannot move to a stronger model.": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Anteil von „Gründlicher“ am Kontingent dieses Monats ist aufgebraucht, daher kann diese Aufgabe nicht zu einem stärkeren Modell wechseln."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La parte de «Esforzarse más» de la asignación de este mes se ha agotado, así que esta tarea no puede pasar a un modelo más potente."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La part de « Réfléchir davantage » dans l’allocation de ce mois est épuisée : cette tâche ne peut pas passer à un modèle plus puissant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La quota di «Impegnati di più» del credito di questo mese è esaurita, quindi questa attività non può passare a un modello più potente."
+          }
+        }
+      }
+    },
+    "The result did not pass the app's checks. Trying again.": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Ergebnis hat die Prüfungen der App nicht bestanden. Neuer Versuch."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El resultado no superó las comprobaciones de la app. Se vuelve a intentar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le résultat n’a pas passé les vérifications de l’app. Nouvel essai."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il risultato non ha superato i controlli dell’app. Nuovo tentativo."
+          }
+        }
+      }
+    },
+    "The task is still running. Stop it first.": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Aufgabe läuft noch. Halten Sie sie zuerst an."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tarea sigue en curso. Detenla primero."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tâche est encore en cours. Arrêtez-la d’abord."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’attività è ancora in corso. Interrompila prima."
           }
         }
       }

@@ -15,16 +15,161 @@ public struct RelayTurnRequest: Codable, Sendable, Equatable {
   public var tools: [RelayTool]
   public var messages: [JSONValue]
   public var effort: RelayEffort
+  /// The task the turn works toward, when the app opted in: left out of the JSON otherwise,
+  /// so an ordinary turn is the same request as before tasks existed.
+  public var task: RelayTaskRef?
 
   public init(
     app: String, system: String, tools: [RelayTool], messages: [JSONValue],
-    effort: RelayEffort
+    effort: RelayEffort, task: RelayTaskRef? = nil
   ) {
     self.app = app
     self.system = system
     self.tools = tools
     self.messages = messages
     self.effort = effort
+    self.task = task
+  }
+}
+
+/// A model vendor the app explicitly approves a task's turns to be sent to. The relay runs a
+/// task only on a policy whose models come from one of them.
+public struct AssistantVendor: RawRepresentable, Hashable, Codable, Sendable,
+  ExpressibleByStringLiteral, CustomStringConvertible
+{
+  public var rawValue: String
+
+  public init(rawValue: String) { self.rawValue = rawValue }
+  public init(stringLiteral value: String) { rawValue = value }
+
+  public init(from decoder: any Decoder) throws {
+    rawValue = try decoder.singleValueContainer().decode(String.self)
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+
+  public var description: String { rawValue }
+
+  public static let anthropic: AssistantVendor = "anthropic"
+  public static let gemini: AssistantVendor = "gemini"
+  public static let openai: AssistantVendor = "openai"
+}
+
+/// What a turn says of its task, as `POST /v1/turn` takes it (`task: {id, type, retryOf?,
+/// vendors}`). Ids go out lowercased, as the relay keeps them.
+public struct RelayTaskRef: Codable, Sendable, Equatable {
+  public var id: UUID
+  public var type: String
+  /// The last settled turn, when the app found its answer invalid and tries again.
+  public var retryOf: UUID?
+  public var vendors: [AssistantVendor]
+
+  public init(id: UUID, type: String, retryOf: UUID? = nil, vendors: [AssistantVendor]) {
+    self.id = id
+    self.type = type
+    self.retryOf = retryOf
+    self.vendors = vendors
+  }
+
+  enum CodingKeys: String, CodingKey { case id, type, retryOf, vendors }
+
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    let id = try container.decode(String.self, forKey: .id)
+    guard let parsed = UUID(uuidString: id) else {
+      throw DecodingError.dataCorruptedError(
+        forKey: .id, in: container, debugDescription: "Not a UUID")
+    }
+    self.id = parsed
+    type = try container.decode(String.self, forKey: .type)
+    retryOf = try container.decodeIfPresent(String.self, forKey: .retryOf).flatMap(
+      UUID.init(uuidString:))
+    let vendors = try container.decodeIfPresent([AssistantVendor].self, forKey: .vendors)
+    self.vendors = vendors ?? [.anthropic]
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(id.uuidString.lowercased(), forKey: .id)
+    try container.encode(type, forKey: .type)
+    try container.encodeIfPresent(retryOf?.uuidString.lowercased(), forKey: .retryOf)
+    try container.encode(vendors, forKey: .vendors)
+  }
+}
+
+/// How the app judged a task's result, as `POST /v1/tasks/outcome` takes it.
+public enum AssistantTaskOutcome: String, Codable, Sendable, Equatable {
+  /// The app verified the requested result.
+  case succeeded
+  /// The person declined the proposal.
+  case rejected
+  /// The result could not be made valid.
+  case failed
+  /// The person stopped the task.
+  case cancelled
+}
+
+/// The body of `POST /v1/tasks/outcome`. It carries ids only: never page data, filenames,
+/// customer identifiers, error text or messages.
+public struct RelayTaskOutcomeReport: Codable, Sendable, Equatable {
+  public var app: String
+  public var id: UUID
+  /// The task's last settled turn.
+  public var turnId: UUID
+  public var outcome: AssistantTaskOutcome
+
+  public init(app: String, id: UUID, turnId: UUID, outcome: AssistantTaskOutcome) {
+    self.app = app
+    self.id = id
+    self.turnId = turnId
+    self.outcome = outcome
+  }
+
+  enum CodingKeys: String, CodingKey { case app, id, turnId, outcome }
+
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    app = try container.decode(String.self, forKey: .app)
+    guard let id = UUID(uuidString: try container.decode(String.self, forKey: .id)),
+      let turnId = UUID(uuidString: try container.decode(String.self, forKey: .turnId))
+    else {
+      throw DecodingError.dataCorruptedError(
+        forKey: .id, in: container, debugDescription: "Not a UUID")
+    }
+    self.id = id
+    self.turnId = turnId
+    outcome = try container.decode(AssistantTaskOutcome.self, forKey: .outcome)
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(app, forKey: .app)
+    try container.encode(id.uuidString.lowercased(), forKey: .id)
+    try container.encode(turnId.uuidString.lowercased(), forKey: .turnId)
+    try container.encode(outcome, forKey: .outcome)
+  }
+}
+
+/// What the relay's response headers say of an admitted turn: `x-turn-id`, and for a task
+/// turn `x-task-attempt`. A relay that predates tasks sends neither.
+public struct RelayTurnInfo: Sendable, Equatable {
+  public var id: UUID
+  /// The attempt the turn belongs to; nil when the relay did not take the turn as a task's.
+  public var taskAttempt: Int?
+
+  public init(id: UUID, taskAttempt: Int? = nil) {
+    self.id = id
+    self.taskAttempt = taskAttempt
+  }
+
+  /// From a response's headers, or nil when it names no turn.
+  public init?(headers: (String) -> String?) {
+    guard let id = headers("x-turn-id").flatMap(UUID.init(uuidString:)) else { return nil }
+    self.id = id
+    taskAttempt = headers("x-task-attempt").flatMap { Int($0) }
   }
 }
 
@@ -55,6 +200,10 @@ public struct RelayTool: Codable, Sendable, Equatable {
 
 /// One event of the relay's answer, a server-sent event whose data is this JSON.
 public enum RelayEvent: Sendable, Equatable {
+  /// The relay admitted the turn, as its response headers say: sent first, before any text.
+  /// A transport that cannot read headers never sends it, and the session then treats a task
+  /// as one the relay does not track.
+  case turnStarted(RelayTurnInfo)
   /// Text of the reply as it is written.
   case text(String)
   /// The whole reply, once written: its content blocks, to append to the conversation as
@@ -77,6 +226,19 @@ public struct RelayError: Error, Sendable, Equatable, LocalizedError {
     case refused
     /// Anything else: the relay or the model's API failed.
     case unavailable
+    /// A task's type has no policy on the relay. Refused before any model runs, so the kit
+    /// asks again as an ordinary turn, which is the only refusal it ever falls back from.
+    case taskUnconfigured = "task_unconfigured"
+    /// The relay cannot run this kind of task now: disabled, or no model of the approved
+    /// vendors. Never asked again as an ordinary turn.
+    case taskRefused = "task_refused"
+    /// Another turn holds the task, a stale retry, or a closed task.
+    case taskConflict = "task_conflict"
+    /// The task used up its attempts or units.
+    case taskExhausted = "task_exhausted"
+    /// The task's escalation needs Try Harder's share, which is spent. Never asked again with
+    /// the standard model.
+    case taskHarderExhausted = "task_harder_exhausted"
   }
 
   public var code: Code
