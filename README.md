@@ -92,7 +92,7 @@ listening socket, so it needs its own home rather than a version of that one whi
 gained a network dependency. Same reasoning that produced
 [`swift-cloudflare-kit`](https://github.com/mgcrea/swift-cloudflare-kit).
 
-## The eight products
+## The nine products
 
 | | |
 | --- | --- |
@@ -100,6 +100,7 @@ gained a network dependency. Same reasoning that produced
 | `MCPKitLoopback` | The listener: a POSIX socket on `127.0.0.1`, a hand-written HTTP/1.1 parser, the `Host`/`Origin`/bearer checks, and the Keychain token. |
 | `MCPKitActivity` | What agents say they are doing: `AgentActivityStore`, the card a window draws (`AgentActivityOverlay`), the toolbar's list and the settings row. SwiftUI and `MCPKit` only, so it builds for iOS. See [Agent activity](#agent-activity). |
 | `MCPKitUI` | The settings panel every consuming app otherwise builds again, a row per MCP client with Configure and Remove, `BastionRow`, and a toolbar button with a status light. |
+| `MCPKitSymbols` | The kit's own symbols, SwiftUI only: `AgentsGlyph`, the server's triangle of nodes with a sparkle for its head, which the toolbar button and the assistant's panel draw once an app has an assistant. Drawn by `design/glyphs/gen.py` and built with `appshot symbols build --from design/glyphs`. |
 | `MCPKitWiring` | Writing the server into the MCP clients installed on this Mac (the nine in `WiringClient.catalog`, over HTTP or a stdio bridge) so nobody pastes a token into a config by hand. |
 | `MCPKitSandbox` | The folders a sandboxed Mac app lets agents reach, kept as security-scoped bookmarks, and every check a path goes through before a byte is read or written. macOS only, Foundation and Darwin. See [Granted folders](#granted-folders). |
 | `MCPKitMarkdown` | Streaming Markdown for a chat transcript: a block parser that tolerates a half-received message, and the SwiftUI views that draw it. Taken from Drakar. |

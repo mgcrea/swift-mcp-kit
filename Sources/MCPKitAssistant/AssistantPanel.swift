@@ -1,4 +1,5 @@
 import MCPKitMarkdown
+import MCPKitSymbols
 import SwiftUI
 
 /// The assistant's side panel: the conversation, the composer, the allowance, and what to do
@@ -14,6 +15,9 @@ public struct AssistantPanel: View {
   let subscription: AssistantSubscription?
   /// The app's privacy policy, linked from the consent sheet.
   let privacyPolicy: URL?
+
+  /// What the empty conversation offers above its suggestions (`starters(_:)`).
+  private var starters: [AssistantStarter] = []
 
   @State private var draft = ""
   @State private var pending: String?
@@ -102,8 +106,12 @@ public struct AssistantPanel: View {
 
   private var header: some View {
     HStack(spacing: 8) {
-      Label(localized("Assistant"), systemImage: "sparkles")
-        .font(.headline)
+      Label {
+        Text(localized("Assistant"))
+      } icon: {
+        AgentsGlyph()
+      }
+      .font(.headline)
       Spacer()
       if let usage = session.usage, usage.allowance > 0 {
         let left = max(0, usage.allowance - usage.used)
@@ -153,8 +161,8 @@ public struct AssistantPanel: View {
         LazyVStack(alignment: .leading, spacing: 12) {
           if session.items.isEmpty {
             Suggestions(
-              appName: session.configuration.appName,
-              suggestions: session.configuration.suggestions, ask: ask)
+              appName: session.configuration.appName, starters: starters,
+              suggestions: session.configuration.suggestions, start: start, ask: ask)
           }
           ForEach(session.items) { item in
             ItemView(item: item, isLast: item.id == session.items.last?.id && session.isWorking)
@@ -228,12 +236,61 @@ public struct AssistantPanel: View {
     ask(question)
   }
 
+  private func start(_ starter: AssistantStarter) {
+    switch starter.kind {
+    case .action(let perform):
+      perform()
+    case .draft(let text):
+      // Written into the composer and left there: the person finishes the sentence.
+      draft = text
+      isComposing = true
+    }
+  }
+
   private func ask(_ question: String) {
     if hasConsented {
       session.send(question)
     } else {
       pending = question
     }
+  }
+}
+
+extension AssistantPanel {
+  /// With the app's own ways to begin, drawn as buttons in the middle of an empty
+  /// conversation, above the suggested questions: a file to open, a request to finish.
+  public func starters(_ starters: [AssistantStarter]) -> Self {
+    var copy = self
+    copy.starters = starters
+    return copy
+  }
+}
+
+/// One way to begin a conversation, offered while it is empty. Unlike a suggestion, which is
+/// a whole question and is asked as it is, a starter either runs the app's own action (a
+/// file picker, say) or writes the beginning of a request into the composer for the person
+/// to finish.
+public struct AssistantStarter: Identifiable {
+  enum Kind {
+    case action(() -> Void)
+    case draft(String)
+  }
+
+  public let id: String
+  let title: String
+  let systemImage: String
+  let kind: Kind
+
+  /// A starter that runs `perform`. `title` is the app's, already in the person's language.
+  public static func action(
+    _ title: String, systemImage: String, perform: @escaping () -> Void
+  ) -> AssistantStarter {
+    AssistantStarter(id: title, title: title, systemImage: systemImage, kind: .action(perform))
+  }
+
+  /// A starter that writes `text` into the composer, the cursor after it, and asks nothing.
+  public static func draft(_ title: String, systemImage: String, text: String) -> AssistantStarter {
+    AssistantStarter(id: title, title: title, systemImage: systemImage, kind: .draft(text))
   }
 }
 
@@ -253,10 +310,20 @@ private struct ItemView: View {
         .background(.tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
         .frame(maxWidth: .infinity, alignment: .trailing)
     case .reply(let text):
-      if text.isEmpty {
-        ProgressView().controlSize(.small)
-      } else {
-        MarkdownView(text)
+      // The assistant's mark in the margin, so a reply is told from a notice at a glance. It
+      // pulses for as long as this reply is still being written.
+      HStack(alignment: .top, spacing: 8) {
+        AgentsGlyph()
+          .font(.callout)
+          .foregroundStyle(.secondary)
+          .symbolEffect(.pulse, isActive: isLast)
+          .padding(.top, 2)
+          .accessibilityHidden(true)
+        if text.isEmpty {
+          ProgressView().controlSize(.small)
+        } else {
+          MarkdownView(text)
+        }
       }
     case .tool(let call):
       ToolRow(call: call)
@@ -321,7 +388,9 @@ private struct ToolRow: View {
 
 private struct Suggestions: View {
   let appName: String
+  let starters: [AssistantStarter]
   let suggestions: [String]
+  let start: (AssistantStarter) -> Void
   let ask: (String) -> Void
 
   /// The empty conversation's first words. The Mac names its window and its Edit menu; iOS
@@ -340,10 +409,30 @@ private struct Suggestions: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text(hint)
-        .font(.callout)
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
+      VStack(spacing: 12) {
+        AssistantMark()
+        Text(hint)
+          .font(.callout)
+          .foregroundStyle(.secondary)
+          .multilineTextAlignment(.center)
+          .fixedSize(horizontal: false, vertical: true)
+        if !starters.isEmpty {
+          VStack(spacing: 8) {
+            ForEach(starters) { starter in
+              Button {
+                start(starter)
+              } label: {
+                Label(starter.title, systemImage: starter.systemImage)
+              }
+              .controlSize(.large)
+            }
+          }
+          .padding(.top, 4)
+        }
+      }
+      .frame(maxWidth: .infinity)
+      .padding(.top, 20)
+      .padding(.bottom, 8)
       ForEach(suggestions, id: \.self) { suggestion in
         Button {
           ask(suggestion)
@@ -355,6 +444,32 @@ private struct Suggestions: View {
         .buttonStyle(.bordered)
       }
     }
+  }
+}
+
+/// The assistant's mark, large, on a disc of the accent: what an empty conversation opens on,
+/// and what an app puts on a page of its own about the assistant (an offer, a first run) so
+/// that it reads as the same thing.
+public struct AssistantMark: View {
+  private let diameter: CGFloat
+
+  public init(diameter: CGFloat = 72) {
+    self.diameter = diameter
+  }
+
+  public var body: some View {
+    AgentsGlyph()
+      .font(.system(size: diameter * 0.44, weight: .medium))
+      .foregroundStyle(.tint)
+      .frame(width: diameter, height: diameter)
+      .background(
+        LinearGradient(
+          colors: [.accentColor.opacity(0.22), .accentColor.opacity(0.06)],
+          startPoint: .top, endPoint: .bottom),
+        in: Circle()
+      )
+      .overlay(Circle().strokeBorder(.tint.opacity(0.25), lineWidth: 1))
+      .accessibilityHidden(true)
   }
 }
 
@@ -414,8 +529,12 @@ private struct ConsentSheet: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Label(localized("Before your first question"), systemImage: "sparkles")
-        .font(.headline)
+      Label {
+        Text(localized("Before your first question"))
+      } icon: {
+        AgentsGlyph()
+      }
+      .font(.headline)
       Text(
         localized(
           "To answer, the assistant reads what is open in \(appName), and sends the parts it reads, with your questions, to Anthropic's Claude through our server."

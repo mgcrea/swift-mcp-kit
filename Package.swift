@@ -58,6 +58,7 @@ let package = Package(
     .library(name: "MCPKitSandbox", targets: ["MCPKitSandbox"]),
     .library(name: "MCPKitMarkdown", targets: ["MCPKitMarkdown"]),
     .library(name: "MCPKitAssistant", targets: ["MCPKitAssistant"]),
+    .library(name: "MCPKitSymbols", targets: ["MCPKitSymbols"]),
   ],
   dependencies: [
     // Test-only: the official SDK's client, run against this kit's listener in
@@ -78,7 +79,7 @@ let package = Package(
     ),
     .target(
       name: "MCPKitUI",
-      dependencies: ["MCPKitLoopback", "MCPKitWiring", "MCPKitActivity"],
+      dependencies: ["MCPKitLoopback", "MCPKitWiring", "MCPKitActivity", "MCPKitSymbols"],
       resources: [.process("Resources")]
     ),
     .target(name: "MCPKitWiring"),
@@ -87,12 +88,15 @@ let package = Package(
     // with AppKit text views on the Mac. Shared by the in-app assistant and Drakar, whose
     // renderer it was.
     .target(name: "MCPKitMarkdown"),
+    // The kit's own symbols (`AgentsGlyph`), SwiftUI only: what the toolbar's button and the
+    // assistant's panel both draw, and what an app draws to match them.
+    .target(name: "MCPKitSymbols", resources: [.process("Resources")]),
     // The window's own assistant: the app's tools, called in-process, driven by a model
     // reached through the relay, for people who run no agent of their own. Opens a
     // connection, to the relay only.
     .target(
       name: "MCPKitAssistant",
-      dependencies: ["MCPKit", "MCPKitMarkdown"],
+      dependencies: ["MCPKit", "MCPKitMarkdown", "MCPKitSymbols"],
       resources: [.process("Resources")]
     ),
     .testTarget(name: "MCPKitTests", dependencies: ["MCPKit"]),

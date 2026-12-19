@@ -1,6 +1,6 @@
 {
   "geometryVersion" : 1,
-  "out" : "../../Sources/MCPKitUI/Resources/Glyphs.xcassets",
+  "out" : "../../Sources/MCPKitSymbols/Resources/Glyphs.xcassets",
   "symbols" : {
     "agents.sparkle" : {
       "source" : "6aa22e2853dd548adadf63a875bdf885c646b0e84496e61d81137e955d3c9e0f",

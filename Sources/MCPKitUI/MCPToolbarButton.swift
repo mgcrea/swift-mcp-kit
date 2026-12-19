@@ -1,6 +1,7 @@
 #if os(macOS) || targetEnvironment(macCatalyst)
   import MCPKitActivity
   import MCPKitLoopback
+  import MCPKitSymbols
   import SwiftUI
 
   /// A toolbar button for an app's MCP server, with a light, and a popover holding the switch,
@@ -90,15 +91,24 @@
         Button {
           isPresented.toggle()
         } label: {
-          Label {
+          if assistant != nil {
             // With the app's own assistant behind it, the button says so, in words: the
-            // server's glyph alone told nobody an assistant was there.
-            Text(assistant == nil ? localized("MCP Server") : localized("Assistant"))
-          } icon: {
-            glyph
-              .overlay(alignment: .bottomTrailing) { light(status) }
+            // server's glyph alone told nobody an assistant was there. A row rather than a
+            // `Label`: a Mac toolbar draws one half of a label, whatever style it is given,
+            // and `.titleAndIcon` left the title alone (Calque, macOS 27, 2026-12-19).
+            HStack(spacing: 5) {
+              toolbarGlyph
+                .overlay(alignment: .bottomTrailing) { light(status) }
+              Text(localized("Assistant"))
+            }
+          } else {
+            Label {
+              Text(localized("MCP Server"))
+            } icon: {
+              Image(systemName: "point.3.connected.trianglepath.dotted")
+                .overlay(alignment: .bottomTrailing) { light(status) }
+            }
           }
-          .labelStyle(ToolbarLabelStyle(showsTitle: assistant != nil))
         }
         .help(help(status))
         // The server's, whatever the title: each summary names the server or an agent.
@@ -112,18 +122,18 @@
       }
     }
 
-    /// The server's triangle of nodes, its head a sparkle once the app has an assistant
-    /// (`agents.sparkle`, drawn in `design/glyphs`), the sparkle in the accent. The stock
-    /// symbol where the asset catalogue was not compiled, as under `swift build`, rather
-    /// than a button with nothing in it.
-    @ViewBuilder private var glyph: some View {
-      if assistant != nil, AgentsGlyph.isBundled {
-        Image(AgentsGlyph.name, bundle: .module)
-          .symbolRenderingMode(.palette)
-          .foregroundStyle(.primary, .tint)
-      } else {
-        Image(systemName: "point.3.connected.trianglepath.dotted")
-      }
+    /// The kit's own glyph as the toolbar can draw it: AppKit's template image on the Mac,
+    /// in one colour as the toolbar's other items are.
+    @ViewBuilder private var toolbarGlyph: some View {
+      #if targetEnvironment(macCatalyst)
+        AgentsGlyph(fallback: "point.3.connected.trianglepath.dotted")
+      #else
+        if let image = AgentsGlyph.nsImage(pointSize: 16, weight: .medium) {
+          Image(nsImage: image)
+        } else {
+          Image(systemName: "point.3.connected.trianglepath.dotted")
+        }
+      #endif
     }
 
     /// The tooltip: the server's status, after the assistant's name when the title is the
@@ -224,7 +234,7 @@
       VStack(alignment: .leading, spacing: 12) {
         if let assistant {
           HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "sparkles")
+            AgentsGlyph()
               .foregroundStyle(.secondary)
             Text(localized("Assistant"))
               .font(.headline)
@@ -291,33 +301,6 @@
       }
       .padding(16)
       .frame(width: 340)
-    }
-  }
-
-  /// The kit's own symbol for a button that is both the MCP server and the app's assistant.
-  enum AgentsGlyph {
-    static let name = "agents.sparkle"
-
-    /// Whether this module's bundle holds the compiled symbol. Looked up once.
-    static let isBundled: Bool = {
-      #if targetEnvironment(macCatalyst)
-        UIImage(named: name, in: .module, with: nil) != nil
-      #else
-        Bundle.module.image(forResource: name) != nil
-      #endif
-    }()
-  }
-
-  /// Icon only, as a toolbar draws a button, or the icon with its title beside it.
-  private struct ToolbarLabelStyle: LabelStyle {
-    let showsTitle: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-      if showsTitle {
-        Label(configuration).labelStyle(.titleAndIcon)
-      } else {
-        Label(configuration).labelStyle(.automatic)
-      }
     }
   }
 
