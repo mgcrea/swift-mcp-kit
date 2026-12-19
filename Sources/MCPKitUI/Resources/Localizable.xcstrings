@@ -211,36 +211,6 @@
         }
       }
     },
-    "Agents": {
-      "extractionState": "manual",
-      "generatesSymbol": false,
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agenten"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agentes"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agents"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agenti"
-          }
-        }
-      }
-    },
     "Allow writes": {
       "extractionState": "manual",
       "generatesSymbol": false,

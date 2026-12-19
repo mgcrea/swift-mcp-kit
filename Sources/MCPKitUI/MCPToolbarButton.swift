@@ -91,15 +91,17 @@
           isPresented.toggle()
         } label: {
           Label {
-            // With the window's own assistant beside it, the button is both: agents of the
-            // person's own, and the one in the app.
-            Text(assistant == nil ? localized("MCP Server") : localized("Agents"))
+            // With the app's own assistant behind it, the button says so, in words: the
+            // server's glyph alone told nobody an assistant was there.
+            Text(assistant == nil ? localized("MCP Server") : localized("Assistant"))
           } icon: {
-            Image(systemName: "point.3.connected.trianglepath.dotted")
+            glyph
               .overlay(alignment: .bottomTrailing) { light(status) }
           }
+          .labelStyle(ToolbarLabelStyle(showsTitle: assistant != nil))
         }
-        .help(status.summary)
+        .help(help(status))
+        // The server's, whatever the title: each summary names the server or an agent.
         .accessibilityValue(Text(status.summary))
         .accessibilityIdentifier("toolbar.mcp")
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
@@ -108,6 +110,26 @@
         // Opened again, the popover starts from its first page.
         .onChange(of: isPresented) { showsSetup = false }
       }
+    }
+
+    /// The server's triangle of nodes, its head a sparkle once the app has an assistant
+    /// (`agents.sparkle`, drawn in `design/glyphs`), the sparkle in the accent. The stock
+    /// symbol where the asset catalogue was not compiled, as under `swift build`, rather
+    /// than a button with nothing in it.
+    @ViewBuilder private var glyph: some View {
+      if assistant != nil, AgentsGlyph.isBundled {
+        Image(AgentsGlyph.name, bundle: .module)
+          .symbolRenderingMode(.palette)
+          .foregroundStyle(.primary, .tint)
+      } else {
+        Image(systemName: "point.3.connected.trianglepath.dotted")
+      }
+    }
+
+    /// The tooltip: the server's status, after the assistant's name when the title is the
+    /// assistant's, so that the light is not read as the assistant's.
+    private func help(_ status: MCPStatus) -> String {
+      assistant == nil ? status.summary : "\(localized("Assistant")) · \(status.summary)"
     }
 
     @ViewBuilder private func light(_ status: MCPStatus) -> some View {
@@ -272,6 +294,33 @@
     }
   }
 
+  /// The kit's own symbol for a button that is both the MCP server and the app's assistant.
+  enum AgentsGlyph {
+    static let name = "agents.sparkle"
+
+    /// Whether this module's bundle holds the compiled symbol. Looked up once.
+    static let isBundled: Bool = {
+      #if targetEnvironment(macCatalyst)
+        UIImage(named: name, in: .module, with: nil) != nil
+      #else
+        Bundle.module.image(forResource: name) != nil
+      #endif
+    }()
+  }
+
+  /// Icon only, as a toolbar draws a button, or the icon with its title beside it.
+  private struct ToolbarLabelStyle: LabelStyle {
+    let showsTitle: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+      if showsTitle {
+        Label(configuration).labelStyle(.titleAndIcon)
+      } else {
+        Label(configuration).labelStyle(.automatic)
+      }
+    }
+  }
+
   extension MCPToolbarButton {
     /// With a question mark beside the server's title that opens the app's guide
     /// (`MCPGuideSheet`), its title the button's help: the popover closes first, since a sheet presented while a popover is
@@ -286,7 +335,8 @@
   extension MCPToolbarButton {
     /// With the app's own assistant above the server (`MCPKitAssistant`): a button that opens
     /// it, such as "Ask Filiation…", and a line under it, such as the allowance left or what a
-    /// subscription gives. The button's label becomes "Agents", for both.
+    /// subscription gives. The button then shows its title, "Assistant", beside the kit's
+    /// `agents.sparkle` glyph.
     public func assistant(_ title: Text, detail: Text? = nil, action: @escaping () -> Void) -> Self
     {
       var copy = self
