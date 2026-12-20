@@ -24,6 +24,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
+      # The floor is the OS, not the toolchain: the interop tests depend on the official
+      # swift-sdk, whose 1.0.0 declares swift-tools-version 6.2.3, and the image's default
+      # Xcode 16.4 (Swift 6.1.2) cannot resolve it. Xcode 26.3 is Swift 6.2.3 and is on the
+      # macos-15 image (its README, 2026-12-20); the tests still run on macOS 15.
+      - name: Select Xcode 26.3 on the floor
+        if: matrix.os == 'macos-15'
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app
       - name: Show toolchain
         run: swift --version
       - name: Build
