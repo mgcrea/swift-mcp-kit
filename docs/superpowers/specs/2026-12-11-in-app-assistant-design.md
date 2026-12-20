@@ -17,6 +17,16 @@ tools through a chat in the window, paid by a subscription, with no setup.
   priced as a premium feature, $4.99 being too thin a margin), which also unlocks
   Pro while active (`ProStore.Configuration.alsoEntitling`). No credits. A fleet-wide
   subscription is out of scope; the relay keys its ledger so one could be added later.
+  **Trial (opt-in per app, 2026-12-20):** an app may name a one-time purchase of
+  its own (`AssistantSubscription(productID:app:trialProductID:)`, Calque Pro), whose buyer's
+  signed transaction opens a one-off trial on the relay: a week from first use, a fixed
+  number of units, the standard model, the purchaser only (a Family Sharing or refunded copy
+  never counts). A running subscription always wins; the relay answers `trial_ended` (402)
+  once the trial's time or units are spent, and 429 to a third question in flight, which the
+  kit shows in the relay's words and never asks again. A task keeps the tier its first turn
+  took, so a subscription bought mid-task serves the next task, not the rest of that one; a
+  task whose tier's credential is gone (refunded, lapsed) stops with `no_subscription` rather
+  than reach another subscriber, and the next ordinary question goes on without it.
 - **The relay chooses the model**: Haiku 5.5 by default; Sonnet 5.5 on "Try harder", or after
   repeated tool errors in one question. Apps never name a model.
 - **No paid tool built on Geneanet** (2026-12-11). `mcp-genealogy`'s Geneanet source reads a
@@ -144,6 +154,8 @@ composer's Return / Shift-Return chords.
 - The relay uses an Anthropic key shared with another project: give it its own workspace and
   key, with a monthly spend limit, before real subscribers.
 - `ALLOW_SANDBOX` to "false" before an App Store build ships the assistant.
-- The App Store privacy label. The relay keeps no content (counts only), but whether
+- The App Store privacy label. The relay keeps no content (counts only), except tools'
+  pictures in an app that uploads them (`imageTransport: .upload`), held a day for the
+  model to fetch, which the consent sheet says; but whether
   Anthropic's own retention of API traffic ends "Data Not Collected" is not decided; until it
   is, Filiation's `PrivacyInfo.xcprivacy` declares nothing new and says so in its comment.

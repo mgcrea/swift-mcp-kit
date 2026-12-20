@@ -222,6 +222,9 @@ public struct RelayError: Error, Sendable, Equatable, LocalizedError {
     case allowanceExhausted = "allowance_exhausted"
     /// Try Harder's share of this period's allowance is spent; the standard model still answers.
     case harderExhausted = "harder_exhausted"
+    /// The trial a one-time purchase opened is over, its week or its units spent: only a
+    /// subscription answers now. Never asked again, with any model.
+    case trialEnded = "trial_ended"
     /// The model declined to answer.
     case refused
     /// Anything else: the relay or the model's API failed.

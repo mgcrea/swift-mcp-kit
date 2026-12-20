@@ -1110,6 +1110,96 @@
           }
         }
       }
+    },
+    "The assistant's trial has ended. It goes on with a subscription.": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Testphase des Assistenten ist beendet. Mit einem Abonnement geht es weiter."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La prueba del asistente ha terminado. Continúa con una suscripción."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’essai de l’assistant est terminé. Il continue avec un abonnement."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La prova dell’assistente è terminata. Continua con un abbonamento."
+          }
+        }
+      }
+    },
+    "You are trying the assistant.": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sie probieren den Assistenten aus."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estás probando el asistente."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous essayez l’assistant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stai provando l’assistente."
+          }
+        }
+      }
+    },
+    "Our server does not keep them, except pictures, which it holds for a day so the model can read them. Anthropic does not use them to train its models. Nothing is sent until you ask.": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unser Server speichert sie nicht, außer Bildern, die er einen Tag lang aufbewahrt, damit das Modell sie lesen kann. Anthropic verwendet sie nicht zum Trainieren seiner Modelle. Nichts wird gesendet, bevor Sie fragen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuestro servidor no los guarda, salvo las imágenes, que conserva un día para que el modelo pueda leerlas. Anthropic no los usa para entrenar sus modelos. No se envía nada hasta que preguntas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notre serveur ne les conserve pas, sauf les images, qu’il garde un jour pour que le modèle puisse les lire. Anthropic ne s’en sert pas pour entraîner ses modèles. Rien n’est envoyé tant que vous ne posez pas de question."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il nostro server non li conserva, tranne le immagini, che tiene per un giorno perché il modello possa leggerle. Anthropic non li usa per addestrare i suoi modelli. Non viene inviato nulla finché non fai una domanda."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

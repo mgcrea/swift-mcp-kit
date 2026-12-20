@@ -78,17 +78,25 @@ public struct HTTPRelayTransport: RelayTransport {
             continuation.yield(.turnStarted(info))
           }
           var parser = ServerSentEvents()
+          // A refusal that is not an event (`{"error":…}`) is read whole once it ended.
+          var refusal = ""
           for try await line in bytes.lines {
             for data in parser.consume(line) {
-              if let event = Self.event(data) { continuation.yield(event) }
+              if let event = Self.event(data) { continuation.yield(Self.received(event, status)) }
+            }
+            if !(200..<300).contains(status), refusal.utf8.count < 16_384 {
+              refusal += line + "\n"
             }
           }
           for data in parser.finish() {
-            if let event = Self.event(data) { continuation.yield(event) }
+            if let event = Self.event(data) { continuation.yield(Self.received(event, status)) }
           }
           if !(200..<300).contains(status), parser.sawData == false {
-            continuation.yield(
-              .error(RelayError(code: .unavailable, message: "The assistant answered \(status).")))
+            do {
+              try Self.check(http, Data(refusal.utf8))
+            } catch let error as RelayError {
+              continuation.yield(.error(error))
+            }
           }
           continuation.finish()
         } catch {
@@ -160,18 +168,35 @@ public struct HTTPRelayTransport: RelayTransport {
     if let json = try? JSONDecoder().decode(JSONValue.self, from: data),
       let code = json["error"]?.stringValue
     {
-      throw RelayError(
-        code: RelayError.Code(rawValue: code) ?? .unavailable,
-        message: json["message"]?.stringValue ?? "The assistant answered \(status).")
+      throw busy(
+        RelayError(
+          code: RelayError.Code(rawValue: code) ?? .unavailable,
+          message: json["message"]?.stringValue ?? "The assistant answered \(status)."),
+        status)
     }
     var parser = ServerSentEvents()
     let lines = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline)
     for line in lines {
       for event in parser.consume(String(line)) {
-        if case .error(let error) = Self.event(event) { throw error }
+        if case .error(let error) = Self.event(event) { throw busy(error, status) }
       }
     }
     throw RelayError(code: .unavailable, message: "The assistant answered \(status).")
+  }
+
+  /// An event as the session gets it: a refusal under 429 read as `busy` reads it.
+  static func received(_ event: RelayEvent, _ status: Int) -> RelayEvent {
+    guard case .error(let error) = event else { return event }
+    return .error(busy(error, status))
+  }
+
+  /// A 429 is the relay asking to wait (a trial answers two questions at a time), whatever
+  /// code it names: `unavailable`, which the session never asks again and the panel shows
+  /// in the relay's own words, rather than a code whose card would say something else (an
+  /// allowance used up) or that the session would ask again on (`harder_exhausted`).
+  static func busy(_ error: RelayError, _ status: Int) -> RelayError {
+    guard status == 429 else { return error }
+    return RelayError(code: .unavailable, message: error.message)
   }
 
   static func event(_ data: String) -> RelayEvent? {

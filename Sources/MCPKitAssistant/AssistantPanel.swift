@@ -18,10 +18,17 @@ public struct AssistantPanel: View {
 
   /// What the empty conversation offers above its suggestions (`starters(_:)`).
   private var starters: [AssistantStarter] = []
+  /// The app's way to the purchase that opens the relay's trial (`trialOffer(_:action:)`),
+  /// offered beside Subscribe when there is neither.
+  private var trialOffer: TrialOffer?
 
   @State private var draft = ""
   @State private var pending: String?
   @State private var isSubscribing = false
+  /// Whether the assistant runs on its trial (`AssistantSubscription.showsTrial`), read
+  /// when the panel appears and after each question: StoreKit and the relay's last
+  /// `trial_ended`, never a call of its own to the relay.
+  @State private var onTrial = false
   @AppStorage private var hasConsented: Bool
   @FocusState private var isComposing: Bool
 
@@ -60,6 +67,13 @@ public struct AssistantPanel: View {
     return nil
   }
 
+  /// The trial's door, in an app whose subscription names a trial product (or that offers
+  /// its own subscription, which the panel cannot read).
+  private var trialDoor: TrialOffer? {
+    guard let subscription else { return trialOffer }
+    return subscription.trialProductID == nil ? nil : trialOffer
+  }
+
   public var body: some View {
     VStack(spacing: 0) {
       header
@@ -78,18 +92,42 @@ public struct AssistantPanel: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
           VStack(spacing: 8) {
             if let error = session.error {
-              ErrorBanner(error: error, subscribe: offer)
+              ErrorBanner(error: error, subscribe: offer, trialOffer: trialDoor)
+            } else if onTrial {
+              TrialLine(subscribe: offer)
             }
             composer
           }
           .padding(12)
         }
     }
+    // Only an app with a trial asks StoreKit here: what the line says needs no relay call.
+    // Again once the subscribe sheet closes, which may have bought what replaces the trial.
+    .task(id: isSubscribing) {
+      guard let subscription, subscription.trialProductID != nil else { return }
+      _ = try? await subscription.credential()
+      onTrial = subscription.showsTrial
+    }
+    .onChange(of: session.isWorking) { _, working in
+      if !working, let subscription, subscription.trialProductID != nil {
+        onTrial = subscription.showsTrial
+      }
+    }
+    // Once the relay said the trial ended, the line would say otherwise: it goes, for every
+    // panel of the app, until a subscription answers.
+    .onChange(of: session.error?.code) { _, code in
+      guard code == .trialEnded, let subscription, subscription.trialProductID != nil
+      else { return }
+      subscription.relayEndedTrial()
+      onTrial = subscription.showsTrial
+    }
     .sheet(
       isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } })
     ) {
       ConsentSheet(
-        appName: session.configuration.appName, privacyPolicy: privacyPolicy,
+        appName: session.configuration.appName,
+        keepsPictures: session.configuration.imageTransport == .upload,
+        privacyPolicy: privacyPolicy,
         accept: {
           hasConsented = true
           if let pending { session.send(pending) }
@@ -264,6 +302,25 @@ extension AssistantPanel {
     copy.starters = starters
     return copy
   }
+
+  /// With a second way in beside Subscribe when the relay finds no subscription: the app's
+  /// purchase that opens the assistant's trial ("Get Calque Pro, with a week of the
+  /// assistant"), which `action` shows in the app's own place for it. Offered only when the
+  /// panel's subscription names a `trialProductID`; without this, the panel offers
+  /// Subscribe alone, as before trials.
+  ///
+  /// - Parameter title: the button's title, in the person's language.
+  public func trialOffer(_ title: String, action: @escaping () -> Void) -> Self {
+    var copy = self
+    copy.trialOffer = TrialOffer(title: title, action: action)
+    return copy
+  }
+}
+
+/// The app's offer of the purchase that opens the trial.
+struct TrialOffer {
+  let title: String
+  let action: () -> Void
 }
 
 /// One way to begin a conversation, offered while it is empty. Unlike a suggestion, which is
@@ -476,20 +533,57 @@ public struct AssistantMark: View {
 private struct ErrorBanner: View {
   let error: RelayError
   let subscribe: (() -> Void)?
+  let trialOffer: TrialOffer?
+
+  /// Subscribe, where a subscription is what would answer.
+  private var offersSubscription: Bool {
+    error.code == .noSubscription || error.code == .trialEnded
+  }
+
+  /// The trial's door, only where nothing answers yet: once the trial ran out, the purchase
+  /// that opened it opens nothing more.
+  private var door: TrialOffer? { error.code == .noSubscription ? trialOffer : nil }
 
   var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 8) {
-      Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-      Text(message)
-        .font(.callout)
-        .fixedSize(horizontal: false, vertical: true)
-      Spacer(minLength: 0)
-      if error.code == .noSubscription, let subscribe {
-        Button(localized("Subscribe…"), action: subscribe)
+    if let door {
+      // Two buttons, one of them the app's long title: under the message, not beside it.
+      VStack(alignment: .trailing, spacing: 10) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          icon
+          text
+          Spacer(minLength: 0)
+        }
+        HStack(spacing: 8) {
+          Button(door.title, action: door.action)
+          if let subscribe {
+            Button(localized("Subscribe…"), action: subscribe)
+          }
+        }
       }
+      .padding(12)
+      .assistantSurface(tint: .orange)
+    } else {
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
+        icon
+        text
+        Spacer(minLength: 0)
+        if offersSubscription, let subscribe {
+          Button(localized("Subscribe…"), action: subscribe)
+        }
+      }
+      .padding(12)
+      .assistantSurface(tint: .orange)
     }
-    .padding(12)
-    .assistantSurface(tint: .orange)
+  }
+
+  private var icon: some View {
+    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+  }
+
+  private var text: some View {
+    Text(message)
+      .font(.callout)
+      .fixedSize(horizontal: false, vertical: true)
   }
 
   private var message: String {
@@ -501,6 +595,8 @@ private struct ErrorBanner: View {
     case .harderExhausted:
       localized(
         "Try Harder's share of this month's allowance is used up. Standard answers still work.")
+    case .trialEnded:
+      localized("The assistant's trial has ended. It goes on with a subscription.")
     case .refused:
       localized("The assistant declined to answer this. Try asking another way.")
     case .unavailable, .taskUnconfigured:
@@ -523,6 +619,9 @@ private struct ErrorBanner: View {
 
 private struct ConsentSheet: View {
   let appName: String
+  /// Whether tools' pictures are stored on the relay (`ImageTransport.upload`), which keeps
+  /// each for a day for the model to fetch: the sheet must not say nothing is kept.
+  let keepsPictures: Bool
   let privacyPolicy: URL?
   let accept: () -> Void
   let decline: () -> Void
@@ -539,10 +638,7 @@ private struct ConsentSheet: View {
         localized(
           "To answer, the assistant reads what is open in \(appName), and sends the parts it reads, with your questions, to Anthropic's Claude through our server."
         ))
-      Text(
-        localized(
-          "Our server does not keep them, and Anthropic does not use them to train its models. Nothing is sent until you ask."
-        ))
+      Text(keeping)
       if let privacyPolicy {
         Link(localized("Privacy Policy"), destination: privacyPolicy)
       }
@@ -557,6 +653,37 @@ private struct ConsentSheet: View {
     .fixedSize(horizontal: false, vertical: true)
     .padding(20)
     .frame(width: 420)
+  }
+
+  private var keeping: String {
+    keepsPictures
+      ? localized(
+        "Our server does not keep them, except pictures, which it holds for a day so the model can read them. Anthropic does not use them to train its models. Nothing is sent until you ask."
+      )
+      : localized(
+        "Our server does not keep them, and Anthropic does not use them to train its models. Nothing is sent until you ask."
+      )
+  }
+}
+
+/// The quiet line over the composer while the assistant runs on the relay's trial, with the
+/// way to keep it once the trial is over.
+private struct TrialLine: View {
+  let subscribe: (() -> Void)?
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Text(localized("You are trying the assistant."))
+        .font(.callout)
+        .foregroundStyle(.secondary)
+      Spacer(minLength: 0)
+      if let subscribe {
+        Button(localized("Subscribe…"), action: subscribe)
+          .buttonStyle(.borderless)
+          .font(.callout)
+      }
+    }
+    .padding(.horizontal, 12)
   }
 }
 

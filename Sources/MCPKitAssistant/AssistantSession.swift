@@ -176,6 +176,9 @@ public final class AssistantSession {
   @ObservationIgnored private var uploads: [URL: Upload] = [:]
   /// The `retryOf` the next run's first turn carries: set by `retryTask(feedback:)` only.
   @ObservationIgnored private var pendingRetryOf: UUID?
+  /// The tier the open task's requests keep (`AssistantSubscription.credential()`), for that
+  /// task only: a new task, or `clear()`, starts another.
+  @ObservationIgnored private var pin: (task: UUID, pin: CredentialPin)?
   /// How this question's run ended, for the task's phase.
   @ObservationIgnored private var runAnswered = false
   @ObservationIgnored private var runPaused = false
@@ -209,6 +212,12 @@ public final class AssistantSession {
     let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !question.isEmpty, !isWorking else { return }
     if task?.isOpen == false { task = nil }
+    // A task that lost its account cannot go on: the question is an ordinary one, under
+    // whatever credential applies now.
+    if let status = task, Self.lostItsAccount(status) {
+      task = nil
+      pin = nil
+    }
     items.append(AssistantItem(.question(question)))
     begin([.object(["type": "text", "text": .string(question)])])
   }
@@ -223,8 +232,12 @@ public final class AssistantSession {
   public func send(_ question: String, task: AssistantTask) {
     let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty, !isWorking else { return }
-    if self.task?.task.id != task.id || self.task?.isOpen == false {
+    if self.task?.task.id != task.id || self.task?.isOpen == false
+      || self.task.map(Self.lostItsAccount) == true
+    {
       self.task = AssistantTaskStatus(task: task, tracking: .pending, phase: .running)
+      // A task begun again starts on the credential of this moment.
+      pin = nil
     }
     send(trimmed)
   }
@@ -278,9 +291,12 @@ public final class AssistantSession {
       }
       return false
     }
-    try await transport.reportTaskOutcome(
-      RelayTaskOutcomeReport(
-        app: configuration.app, id: status.task.id, turnId: turn, outcome: outcome))
+    let report = RelayTaskOutcomeReport(
+      app: configuration.app, id: status.task.id, turnId: turn, outcome: outcome)
+    let transport = transport
+    try await CredentialScope.$pin.withValue(credentialPin(for: status.task.id)) {
+      try await transport.reportTaskOutcome(report)
+    }
     // A clear() or another task while the report was out: that status is no longer this one.
     guard task?.task.id == status.task.id else { return true }
     status = task ?? status
@@ -313,7 +329,7 @@ public final class AssistantSession {
   private func finishTask() {
     pendingRetryOf = nil
     guard var status = task, case .running = status.phase else { return }
-    if let error, Self.taskRefusals.contains(error.code) {
+    if let error, Self.ends(status, error, pinned: pin?.pin.tier) {
       status.phase = .refused(error)
     } else if runAnswered {
       status.phase = .answered
@@ -331,6 +347,41 @@ public final class AssistantSession {
   static let taskRefusals: Set<RelayError.Code> = [
     .taskUnconfigured, .taskRefused, .taskConflict, .taskExhausted, .taskHarderExhausted,
   ]
+
+  /// Whether `error` refused the task itself: one of `taskRefusals`, or the task losing the
+  /// account the relay took it under, whose credential it keeps to the end
+  /// (`CredentialPin`): the trial ended, or that tier's credential is gone (`no_subscription`
+  /// with a tier `pinned`). Before any turn of it settled, or asked as ordinary turns
+  /// (`unconfigured`), the task takes the credential of the moment, like any question.
+  static func ends(_ status: AssistantTaskStatus, _ error: RelayError, pinned: AssistantTier?)
+    -> Bool
+  {
+    if taskRefusals.contains(error.code) { return true }
+    guard status.tracking != .unconfigured, status.lastTurnID != nil else { return false }
+    return error.code == .trialEnded || (error.code == .noSubscription && pinned != nil)
+  }
+
+  /// A task refused because it lost its account (`ends`): closed for the next ordinary
+  /// question, and begun afresh, under a new pin, by `send(_:task:)`. Until then its outcome
+  /// can still be reported, under its own account while that credential is there.
+  static func lostItsAccount(_ status: AssistantTaskStatus) -> Bool {
+    guard case .refused(let error) = status.phase else { return false }
+    return error.code == .trialEnded || error.code == .noSubscription
+  }
+
+  /// The pin of `task`: the open task's own, or a fresh one when another task begins.
+  private func credentialPin(for task: UUID) -> CredentialPin {
+    if let pin, pin.task == task { return pin.pin }
+    let fresh = CredentialPin()
+    pin = (task, fresh)
+    return fresh
+  }
+
+  /// The pin of the task the run's requests work toward, nil for an ordinary question.
+  private var runPin: CredentialPin? {
+    guard let task, task.isOpen, task.tracking != .unconfigured else { return nil }
+    return credentialPin(for: task.task.id)
+  }
 
   /// Stops the question being answered. A tool already running finishes; nothing after it runs.
   public func stop() {
@@ -352,12 +403,16 @@ public final class AssistantSession {
       let report = RelayTaskOutcomeReport(
         app: configuration.app, id: status.task.id, turnId: turn, outcome: .cancelled)
       let transport = transport
-      Task { try? await transport.reportTaskOutcome(report) }
+      let pin = credentialPin(for: status.task.id)
+      Task {
+        await CredentialScope.$pin.withValue(pin) { try? await transport.reportTaskOutcome(report) }
+      }
     }
     stop()
     generation += 1
     runTask = nil
     task = nil
+    pin = nil
     pendingRetryOf = nil
     isWorking = false
     items = []
@@ -420,8 +475,11 @@ public final class AssistantSession {
       var reply = ""
       var finished: (content: [JSONValue], stopReason: String)?
       var admitted: RelayTurnInfo?
+      // The task's pin rides with the turn's credential: the stream's own task inherits it.
+      let turnPin = taskRef.map { credentialPin(for: $0.id) }
+      let stream = CredentialScope.$pin.withValue(turnPin) { transport.turn(request) }
       do {
-        for try await event in transport.turn(request) {
+        for try await event in stream {
           guard generation == run else { return }
           switch event {
           case .turnStarted(let info):
@@ -476,6 +534,9 @@ public final class AssistantSession {
         continue
       }
       guard let finished, error == nil else {
+        // Refused before the relay accounted for any turn of the task: the task holds no
+        // account yet, so its next question takes the credential of that moment.
+        if let turnPin, admitted == nil, task?.lastTurnID == nil { turnPin.release() }
         dropEmptyReply(at: replyIndex)
         if error == nil {
           error = RelayError(code: .unavailable, message: localized("The answer was cut off."))
@@ -747,7 +808,10 @@ public final class AssistantSession {
           continue
         }
         do {
-          let url = try await transport.upload(image: data, mimeType: mimeType)
+          let transport = transport
+          let url = try await CredentialScope.$pin.withValue(runPin) {
+            try await transport.upload(image: data, mimeType: mimeType)
+          }
           if generation == run { uploads[url] = Upload(data: data, mimeType: mimeType, at: now()) }
           blocks.append(Self.urlBlock(url))
         } catch {
@@ -854,7 +918,10 @@ public final class AssistantSession {
     let deadline: TimeInterval = 23 * 3600
     for (url, upload) in uploads where now().timeIntervalSince(upload.at) >= halfDay {
       do {
-        let fresh = try await transport.upload(image: upload.data, mimeType: upload.mimeType)
+        let transport = transport
+        let fresh = try await CredentialScope.$pin.withValue(runPin) {
+          try await transport.upload(image: upload.data, mimeType: upload.mimeType)
+        }
         guard generation == run else { return }
         uploads[url] = nil
         uploads[fresh] = Upload(data: upload.data, mimeType: upload.mimeType, at: now())

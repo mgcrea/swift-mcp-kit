@@ -55,6 +55,10 @@ public struct AssistantTaskStatus: Sendable, Equatable {
     case interrupted
     /// The relay refused a turn of the task (`task_refused`, `task_conflict`,
     /// `task_exhausted`, `task_harder_exhausted`). It is never asked again as an ordinary turn.
+    /// Also `trial_ended`, for a task the relay took on the trial, and `no_subscription`
+    /// when the credential the task started under is gone: a task never moves to another
+    /// account, which would not know it. Such a task is closed for the next ordinary
+    /// question, and `send(_:task:)` begins it afresh under the credential of that moment.
     case refused(RelayError)
     /// The app reported how it ended: the task is closed.
     case reported(AssistantTaskOutcome)
