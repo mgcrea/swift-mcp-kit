@@ -92,10 +92,13 @@ public struct AssistantPanel: View {
           Divider()
         } else {
           Color.clear.frame(height: 0).toolbar {
-            ToolbarItem(placement: .principal) {
-              Label(localized("Assistant"), systemImage: "sparkles").labelStyle(.titleAndIcon)
+            WindowTitle()
+            // Beside New Conversation rather than in `.status`: the Mac sets `.status` in the
+            // middle, next to the title, and the two shared one glass capsule.
+            // Only once the relay said how much is left: an empty item still takes a slot.
+            if let usage = session.usage, usage.allowance > 0 {
+              BareItem { allowance }
             }
-            ToolbarItem(placement: .status) { allowance }
             ToolbarItem(placement: .primaryAction) { newConversation }
           }
         }
@@ -182,6 +185,50 @@ public struct AssistantPanel: View {
 
   // MARK: - Header
 
+  /// The window's title, in the middle of its toolbar: the panel's name beside the same glyph
+  /// as its header, read as a title rather than a control. From macOS 26 the toolbar sets every
+  /// item on a shared glass capsule, which made this one look like a button and clipped its
+  /// last letter (Calque, 2026-12-21), so it goes without.
+  private struct WindowTitle: ToolbarContent {
+    var body: some ToolbarContent {
+      BareItem(placement: .principal) {
+        Label {
+          Text(localized("Assistant"))
+        } icon: {
+          AgentsGlyph()
+        }
+        .labelStyle(.titleAndIcon)
+        .font(.headline)
+        .fixedSize()
+        .accessibilityAddTraits(.isHeader)
+      }
+    }
+  }
+
+  /// A toolbar item that is not a control, so goes without the glass the toolbar sets under
+  /// its controls from macOS 26.
+  private struct BareItem<Content: View>: ToolbarContent {
+    var placement: ToolbarItemPlacement = .primaryAction
+    @ViewBuilder var content: Content
+
+    var body: some ToolbarContent {
+      // The macOS 15 CI builds with an SDK that has no glass: Swift 6.2 comes with the 26 SDKs.
+      #if compiler(>=6.2)
+        if #available(macOS 26, iOS 26, *) {
+          item.sharedBackgroundVisibility(.hidden)
+        } else {
+          item
+        }
+      #else
+        item
+      #endif
+    }
+
+    private var item: some ToolbarContent {
+      ToolbarItem(placement: placement) { content }
+    }
+  }
+
   private var header: some View {
     HStack(spacing: 8) {
       Label {
@@ -202,11 +249,15 @@ public struct AssistantPanel: View {
     if let usage = session.usage, usage.allowance > 0 {
       let left = max(0, usage.allowance - usage.used)
       let percent = Self.percent(left, of: usage.allowance)
-      Gauge(value: Double(left), in: 0...Double(usage.allowance)) {}
-        .gaugeStyle(.accessoryLinearCapacity)
-        .frame(width: 60)
-        .help(localized("\(percent) of this month's allowance left"))
-        .accessibilityLabel(localized("Allowance left"))
+      // Labelled, though the label is hidden, for the toolbar's overflow menu in a narrow window.
+      Gauge(value: Double(left), in: 0...Double(usage.allowance)) {
+        Text(localized("Allowance left"))
+      }
+      .gaugeStyle(.accessoryLinearCapacity)
+      .labelsHidden()
+      .frame(width: 60)
+      .help(localized("\(percent) of this month's allowance left"))
+      .accessibilityLabel(localized("Allowance left"))
     }
   }
 
