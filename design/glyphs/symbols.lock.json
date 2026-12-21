@@ -3,8 +3,8 @@
   "out" : "../../Sources/MCPKitSymbols/Resources/Glyphs.xcassets",
   "symbols" : {
     "agents.sparkle" : {
-      "source" : "6aa22e2853dd548adadf63a875bdf885c646b0e84496e61d81137e955d3c9e0f",
-      "template" : "0e4e9a253baa3ef7845bede6d59a7217cf771d3a924ff43753954a8fba0c1902"
+      "source" : "452ac329e4eca01cc19155320ccbd0de05d5d97459d32d6913abfa784de06470",
+      "template" : "06ecc80c96780e72963b31dbe16128bfa6ee85cddcbc493f436df21c4ce5eb3e"
     }
   }
 }

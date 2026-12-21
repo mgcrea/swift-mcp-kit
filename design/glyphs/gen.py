@@ -34,28 +34,15 @@ def svg(outline, touch=""):
     )
 
 
-def seg(a, b, cut_a, cut_b):
-    """The line from a to b, shortened by cut_a and cut_b at its ends."""
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    n = (dx * dx + dy * dy) ** 0.5
-    ux, uy = dx / n, dy / n
-    return (
-        f'<line x1="{a[0] + ux * cut_a:.1f}" y1="{a[1] + uy * cut_a:.1f}" '
-        f'x2="{b[0] - ux * cut_b:.1f}" y2="{b[1] - uy * cut_b:.1f}"/>'
-    )
-
-
-def node(p, r=14):
-    return f'<circle cx="{p[0]}" cy="{p[1]}" r="{r}" fill="currentColor" stroke="none"/>'
-
-
 def agents_sparkle():
-    """The MCP server's triangle of nodes, its head a sparkle: agents of the person's own,
-    and the assistant in the app."""
-    left, right, top = (-10, 98), (110, 98), (50, -6)
-    outline = node(left) + node(right) + seg(left, right, 30, 30)
-    outline += seg(left, top, 30, 52) + seg(right, top, 30, 52)
-    return svg(outline, sparkle(top[0], top[1] + 8, 42))
+    """Three open nodes and dotted edges with a sparkle on the upper edge."""
+    left, right, bottom = (-19, 0), (119, 0), (50, 112)
+    outline = "".join(f'<circle cx="{x}" cy="{y}" r="16"/>' for x, y in (left, right, bottom))
+    for (x, y), (u, v) in ((left, right), (left, bottom), (right, bottom)):
+        for t in ((0.25, 0.75) if y == v else (0.30, 0.50, 0.70)):
+            outline += (f'<circle cx="{x+(u-x)*t:.1f}" cy="{y+(v-y)*t:.1f}" '
+                        'r="7" fill="currentColor" stroke="none"/>')
+    return svg(outline, sparkle(50, 0, 23, 0.25))
 
 
 GLYPHS = {"agents.sparkle": agents_sparkle()}

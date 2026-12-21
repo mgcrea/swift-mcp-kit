@@ -6,7 +6,7 @@ import SwiftUI
   import AppKit
 #endif
 
-/// The kit's own symbol for an app's assistant: the MCP server's triangle of nodes, its head
+/// The kit's own symbol for an app's assistant: the MCP server's triangle of nodes, its upper edge carrying
 /// a sparkle (`agents.sparkle`, drawn by `design/glyphs/gen.py`).
 ///
 /// A module of its own, with nothing but SwiftUI under it, so that the toolbar's button
@@ -21,7 +21,7 @@ public struct AgentsGlyph: View {
 
   /// - Parameter fallback: The stock symbol drawn where the asset catalogue was not
   ///   compiled, as under `swift build`, rather than nothing at all.
-  public init(fallback: String = "sparkles") {
+  public init(fallback: String = "point.3.connected.trianglepath.dotted") {
     self.fallback = fallback
   }
 

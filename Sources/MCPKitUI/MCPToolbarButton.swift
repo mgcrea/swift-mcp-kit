@@ -4,11 +4,11 @@
   import MCPKitSymbols
   import SwiftUI
 
-  /// A toolbar button for an app's MCP server, with a status sparkle, and a popover holding the switch,
+  /// A toolbar button for an app's MCP server, with a status light, and a popover holding the switch,
   /// the status and a way to set a client up.
   ///
   /// In the kit because the server is otherwise two levels into Settings in every app, where
-  /// nobody who does not already know it is there looks, and because the sparkle means the same
+  /// nobody who does not already know it is there looks, and because the status light means the same
   /// in each: none while nothing listens, green while it does, pulsing once at each request,
   /// orange when a request was turned away for its token, red when it failed.
   ///
@@ -60,7 +60,7 @@
     ///     is on, for an app whose server does not behave as `MCPStatusLabel` says (it starts
     ///     before any window, say) or whose words are its own. Drawn only while the switch is
     ///     on, so handed `.starting`, `.listening`, `.working`, `.turnedAway` or `.failed`,
-    ///     never `.off` or `.unavailable`; redrawn as the sparkle is.
+    ///     never `.off` or `.unavailable`; redrawn as the status light is.
     public init<Status: View>(
       isAvailable: Bool = true, isEnabled: Binding<Bool>, state: LoopbackListener.State,
       activity: MCPActivity, access: Text? = nil,
@@ -83,7 +83,7 @@
     }
 
     public var body: some View {
-      // Redrawn every few seconds, to let the sparkle settle back from working to listening.
+      // Redrawn every few seconds, to let the status light settle back from working to listening.
       TimelineView(.periodic(from: .now, by: 10)) { context in
         let status = MCPStatus(
           isAvailable: isAvailable, isEnabled: isEnabled, state: state, activity: activity,
@@ -120,40 +120,39 @@
       }
     }
 
-    /// Pulse once per request. A repeating toolbar effect forces continuous AppKit layout.
     private func toolbarGlyph(_ status: MCPStatus) -> some View {
-      serverImage(status.tint)
-        .symbolEffect(.pulse, options: .nonRepeating, value: activity.lastServed)
+      toolbarImage
+        .overlay(alignment: .bottomTrailing) { light(status) }
+        .padding(.trailing, 3)
     }
 
-    @ViewBuilder private func serverImage(_ tint: Color?) -> some View {
-      #if targetEnvironment(macCatalyst)
-        AgentsGlyph().tint(tint ?? .primary)
-      #else
+    @ViewBuilder private var toolbarImage: some View {
+      #if os(macOS)
+        // AppKit toolbar items need the package symbol as an NSImage.
         if let image = AgentsGlyph.nsImage(pointSize: 16, weight: .medium) {
-          if let tint,
-            let colored = image.withSymbolConfiguration(
-              .init(paletteColors: [.labelColor, NSColor(tint)]))
-          {
-            paletteImage(colored)
-          } else {
-            Image(nsImage: image)
-          }
+          Image(nsImage: image)
         } else {
-          Image(systemName: "sparkle").foregroundStyle(tint ?? .primary)
+          Image(systemName: "point.3.connected.trianglepath.dotted")
         }
+      #else
+        AgentsGlyph()
       #endif
     }
 
-    #if os(macOS)
-      private func paletteImage(_ image: NSImage) -> Image {
-        image.isTemplate = false
-        return Image(nsImage: image).renderingMode(.original)
+    @ViewBuilder private func light(_ status: MCPStatus) -> some View {
+      if let tint = status.tint {
+        Image(systemName: "circle.fill")
+          .font(.system(size: 5))
+          .foregroundStyle(tint)
+          // Once for each request served, never for as long as the status reads working: an
+          // effect still running inside an `NSToolbar` item has AppKit lay the whole toolbar out
+          // again at every frame, about a third of a core for a status dot, and with an agent
+          // asking every minute or two it never stopped (Maquette, 2026-11-26).
+          .symbolEffect(.pulse, options: .nonRepeating, value: activity.lastServed)
+          .offset(x: 2, y: 0)
       }
-    #endif
+    }
 
-    /// The tooltip: the server's status, after the assistant's name when the title is the
-    /// assistant's, so that the sparkle is not read as the assistant's.
     private func help(_ status: MCPStatus) -> String {
       assistant == nil ? status.summary : "\(localized("Assistant")) · \(status.summary)"
     }
@@ -259,7 +258,7 @@
           Divider()
         }
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-          Image(systemName: "point.3.connected.trianglepath.dotted")
+          AgentsGlyph()
             .foregroundStyle(.secondary)
           Text(localized("MCP Server"))
             .font(.headline)
@@ -321,7 +320,7 @@
     /// With the app's own assistant above the server (`MCPKitAssistant`): a button that opens
     /// it, such as "Ask Filiation…", and a line under it, such as the allowance left or what a
     /// subscription gives. The button then shows its title, "Assistant", beside the kit's
-    /// `agents.sparkle` glyph.
+    /// MCP glyph.
     public func assistant(_ title: Text, detail: Text? = nil, action: @escaping () -> Void) -> Self
     {
       var copy = self
