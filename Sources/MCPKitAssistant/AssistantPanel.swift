@@ -22,6 +22,16 @@ public struct AssistantPanel: View {
   /// offered beside Subscribe when there is neither.
   private var trialOffer: TrialOffer?
 
+  @Environment(\.isAssistantWindow) private var isWindow
+  private var welcome: AnyView?
+  @State private var stronger = false
+
+  public func windowWelcome<Content: View>(@ViewBuilder content: () -> Content) -> Self {
+    var copy = self
+    copy.welcome = AnyView(content())
+    return copy
+  }
+
   @State private var draft = ""
   @State private var pending: String?
   @State private var isSubscribing = false
@@ -76,16 +86,28 @@ public struct AssistantPanel: View {
 
   public var body: some View {
     VStack(spacing: 0) {
-      header
-        // Here rather than beside the consent sheet: two sheets on one view, and only one
-        // of them shows.
-        .sheet(isPresented: $isSubscribing) {
-          if let subscription {
-            AssistantSubscribeSheet(
-              subscription: subscription, session: session, dismiss: { isSubscribing = false })
+      Group {
+        if !isWindow {
+          header
+          Divider()
+        } else {
+          Color.clear.frame(height: 0).toolbar {
+            ToolbarItem(placement: .principal) {
+              Label(localized("Assistant"), systemImage: "sparkles").labelStyle(.titleAndIcon)
+            }
+            ToolbarItem(placement: .status) { allowance }
+            ToolbarItem(placement: .primaryAction) { newConversation }
           }
         }
-      Divider()
+      }
+      // Here rather than beside the consent sheet: two sheets on one view, and only one
+      // of them shows.
+      .sheet(isPresented: $isSubscribing) {
+        if let subscription {
+          AssistantSubscribeSheet(
+            subscription: subscription, session: session, dismiss: { isSubscribing = false })
+        }
+      }
       transcript
         // The composer floats over the end of the transcript, which scrolls on under it, and
         // what the relay refused sits as a card just above it.
@@ -96,11 +118,29 @@ public struct AssistantPanel: View {
             } else if onTrial {
               TrialLine(subscribe: offer)
             }
+            if !session.items.isEmpty, !session.isWorking,
+              session.task?.isOpen != true
+            {
+              HStack {
+                Toggle(isOn: $stronger) {
+                  Label(localized("Try Harder"), systemImage: stronger ? "checkmark" : "sparkles")
+                }
+                .toggleStyle(.button)
+                .controlSize(.small)
+                .help(localized("Next message only. Uses more allowance."))
+                if stronger {
+                  Text(localized("Next message only. Uses more allowance."))
+                    .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+              }
+            }
             composer
           }
           .padding(12)
         }
     }
+    .onChange(of: session.items.isEmpty) { _, empty in if empty { stronger = false } }
     // Only an app with a trial asks StoreKit here: what the line says needs no relay call.
     // Again once the subscribe sheet closes, which may have bought what replaces the trial.
     .task(id: isSubscribing) {
@@ -130,7 +170,7 @@ public struct AssistantPanel: View {
         privacyPolicy: privacyPolicy,
         accept: {
           hasConsented = true
-          if let pending { session.send(pending) }
+          if let pending { send(pending) }
           pending = nil
         },
         decline: {
@@ -151,40 +191,34 @@ public struct AssistantPanel: View {
       }
       .font(.headline)
       Spacer()
-      if let usage = session.usage, usage.allowance > 0 {
-        let left = max(0, usage.allowance - usage.used)
-        let percent = Self.percent(left, of: usage.allowance)
-        Gauge(value: Double(left), in: 0...Double(usage.allowance)) {}
-          .gaugeStyle(.accessoryLinearCapacity)
-          .frame(width: 60)
-          .help(localized("\(percent) of this month's allowance left"))
-          .accessibilityLabel(localized("Allowance left"))
-      }
-      Toggle(isOn: tryHarder) {
-        Label(localized("Try Harder"), systemImage: "brain")
-      }
-      .toggleStyle(.button)
-      .labelStyle(.iconOnly)
-      .help(
-        localized("Use a stronger model for the next questions. It uses more of the allowance."))
-      Button {
-        session.clear()
-      } label: {
-        Label(localized("New Conversation"), systemImage: "square.and.pencil")
-      }
-      .labelStyle(.iconOnly)
-      .buttonStyle(.borderless)
-      .disabled(session.items.isEmpty)
-      .help(localized("New Conversation"))
+      allowance
+      newConversation.buttonStyle(.borderless)
     }
     .padding(.horizontal, 12)
     .padding(.vertical, 8)
   }
 
-  private var tryHarder: Binding<Bool> {
-    Binding(
-      get: { session.effort == .harder },
-      set: { session.effort = $0 ? .harder : .standard })
+  @ViewBuilder private var allowance: some View {
+    if let usage = session.usage, usage.allowance > 0 {
+      let left = max(0, usage.allowance - usage.used)
+      let percent = Self.percent(left, of: usage.allowance)
+      Gauge(value: Double(left), in: 0...Double(usage.allowance)) {}
+        .gaugeStyle(.accessoryLinearCapacity)
+        .frame(width: 60)
+        .help(localized("\(percent) of this month's allowance left"))
+        .accessibilityLabel(localized("Allowance left"))
+    }
+  }
+
+  private var newConversation: some View {
+    Button {
+      session.clear()
+    } label: {
+      Label(localized("New Conversation"), systemImage: "square.and.pencil")
+    }
+    .labelStyle(.iconOnly)
+    .disabled(session.items.isEmpty)
+    .help(localized("New Conversation"))
   }
 
   static func percent(_ part: Int, of whole: Int) -> String {
@@ -199,7 +233,7 @@ public struct AssistantPanel: View {
         LazyVStack(alignment: .leading, spacing: 12) {
           if session.items.isEmpty {
             Suggestions(
-              appName: session.configuration.appName, starters: starters,
+              welcome: welcome, appName: session.configuration.appName, starters: starters,
               suggestions: session.configuration.suggestions, start: start, ask: ask)
           }
           ForEach(session.items) { item in
@@ -258,8 +292,9 @@ public struct AssistantPanel: View {
     }
     .font(.body)
     .padding(.horizontal, 12)
-    .padding(.vertical, 9)
-    .assistantSurface()
+    .padding(.vertical, 12)
+    .assistantSurface(tint: stronger ? .accentColor : nil)
+    .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
     #if os(macOS)
       // On iOS the field waits for a tap: focusing it here would raise the keyboard at once,
       // which pushes a sheet holding the panel to full height over the app's content.
@@ -285,9 +320,14 @@ public struct AssistantPanel: View {
     }
   }
 
+  private func send(_ question: String) {
+    session.send(question, stronger: stronger && session.task?.isOpen != true)
+    stronger = false
+  }
+
   private func ask(_ question: String) {
     if hasConsented {
-      session.send(question)
+      send(question)
     } else {
       pending = question
     }
@@ -444,6 +484,7 @@ private struct ToolRow: View {
 }
 
 private struct Suggestions: View {
+  let welcome: AnyView?
   let appName: String
   let starters: [AssistantStarter]
   let suggestions: [String]
@@ -467,12 +508,16 @@ private struct Suggestions: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       VStack(spacing: 12) {
-        AssistantMark()
-        Text(hint)
-          .font(.callout)
-          .foregroundStyle(.secondary)
-          .multilineTextAlignment(.center)
-          .fixedSize(horizontal: false, vertical: true)
+        if let welcome {
+          welcome
+        } else {
+          AssistantMark()
+          Text(hint)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+        }
         if !starters.isEmpty {
           VStack(spacing: 8) {
             ForEach(starters) { starter in
@@ -480,6 +525,8 @@ private struct Suggestions: View {
                 start(starter)
               } label: {
                 Label(starter.title, systemImage: starter.systemImage)
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                  .padding(.vertical, 4)
               }
               .controlSize(.large)
             }
@@ -490,7 +537,7 @@ private struct Suggestions: View {
       .frame(maxWidth: .infinity)
       .padding(.top, 20)
       .padding(.bottom, 8)
-      ForEach(suggestions, id: \.self) { suggestion in
+      ForEach(welcome == nil ? suggestions : [], id: \.self) { suggestion in
         Button {
           ask(suggestion)
         } label: {

@@ -1,6 +1,36 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Next message only. Uses more allowance.": {
+      "generatesSymbol": false,
+      "extractionState": "manual",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prochain message uniquement. Consomme plus de crédit."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur nächste Nachricht. Verbraucht mehr Guthaben."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo il prossimo messaggio. Consuma più credito."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo el siguiente mensaje. Consume más crédito."
+          }
+        }
+      }
+    },
     "%@ of this month's allowance left": {
       "extractionState": "manual",
       "generatesSymbol": false,
@@ -897,36 +927,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "La quota di «Impegnati di più» del credito di questo mese è esaurita. Le risposte standard funzionano ancora."
-          }
-        }
-      }
-    },
-    "Use a stronger model for the next questions. It uses more of the allowance.": {
-      "extractionState": "manual",
-      "generatesSymbol": false,
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ein stärkeres Modell für die nächsten Fragen verwenden. Es verbraucht mehr vom Kontingent."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usar un modelo más potente para las próximas preguntas. Gasta más de la asignación."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Utiliser un modèle plus puissant pour les prochaines questions. Il consomme davantage de l’allocation."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usa un modello più potente per le prossime domande. Consuma più credito."
           }
         }
       }

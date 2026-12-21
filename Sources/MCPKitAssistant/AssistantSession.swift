@@ -209,6 +209,10 @@ public final class AssistantSession {
   /// While a task is open (started with `send(_:task:)`, not yet reported), the question
   /// continues it: a correction, or the answer to a skill's question.
   public func send(_ question: String) {
+    send(question, stronger: false)
+  }
+
+  func send(_ question: String, stronger: Bool) {
     let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !question.isEmpty, !isWorking else { return }
     if task?.isOpen == false { task = nil }
@@ -219,7 +223,7 @@ public final class AssistantSession {
       pin = nil
     }
     items.append(AssistantItem(.question(question)))
-    begin([.object(["type": "text", "text": .string(question)])])
+    begin([.object(["type": "text", "text": .string(question)])], stronger: stronger)
   }
 
   /// Asks a question that works toward `task`: its turns carry the task to the relay, which
@@ -305,8 +309,11 @@ public final class AssistantSession {
     return true
   }
 
-  /// Starts a run with `content` as the person's next message.
-  private func begin(_ content: [JSONValue]) {
+  @ObservationIgnored private var strongerTurn = false
+
+  /// Starts a run with the requested effort for this message only.
+  private func begin(_ content: [JSONValue], stronger: Bool = false) {
+    strongerTurn = stronger
     error = nil
     appendUserContent(content)
     if var status = task {
@@ -639,7 +646,7 @@ public final class AssistantSession {
   /// never lowers it.
   private var currentEffort: RelayEffort {
     guard !harderRefused else { return .standard }
-    return effort == .harder || questionEffort == .harder ? .harder : .standard
+    return strongerTurn || effort == .harder || questionEffort == .harder ? .harder : .standard
   }
 
   /// The skills known so far: none until a fetch succeeded.

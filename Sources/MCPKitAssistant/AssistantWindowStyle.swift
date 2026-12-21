@@ -4,6 +4,10 @@ import SwiftUI
   import AppKit
 #endif
 
+extension EnvironmentValues {
+  @Entry var isAssistantWindow = false
+}
+
 extension View {
   /// The look of a window that holds only `AssistantPanel`, for the content of its `Window`
   /// scene. On the Mac: Liquid Glass behind it from macOS 26, with the window's own colour
@@ -16,6 +20,7 @@ extension View {
     #if os(macOS)
       containerBackground(for: .window) { AssistantWindowBackground() }
         .toolbar(removing: .title)
+        .environment(\.isAssistantWindow, true)
     #else
       self
     #endif

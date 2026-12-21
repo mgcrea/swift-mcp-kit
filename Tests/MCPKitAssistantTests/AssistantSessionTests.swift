@@ -180,6 +180,22 @@ struct AssistantSessionTests {
     #expect(session.items.map(\.kind) == [.question("Hi")])
   }
 
+  @Test func tryHarderAppliesToOneFollowUpOnly() async {
+    let relay = ScriptedRelay(
+      Array(
+        repeating: [
+          .text("Hello."), .message(content: [text("Hello.")], stopReason: "end_turn"),
+        ], count: 3))
+    let session = AssistantSession(configuration: configuration, transport: relay, tools: table())
+    session.send("Hi")
+    await answered(session)
+    session.send("Check again", stronger: true)
+    await answered(session)
+    session.send("Thanks")
+    await answered(session)
+    #expect(relay.requests.map(\.effort) == [.standard, .harder, .standard])
+  }
+
   @Test func tryHarderSpentAsksAgainWithTheStandardModel() async {
     let relay = ScriptedRelay([
       [.error(RelayError(code: .harderExhausted, message: "Try Harder is used up."))],
