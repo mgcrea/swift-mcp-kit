@@ -113,6 +113,7 @@ let package = Package(
     .testTarget(name: "MCPKitSandboxTests", dependencies: ["MCPKitSandbox"]),
     .testTarget(name: "MCPKitMarkdownTests", dependencies: ["MCPKitMarkdown"]),
     .testTarget(name: "MCPKitAssistantTests", dependencies: ["MCPKitAssistant", "MCPKit"]),
+    .testTarget(name: "MCPKitSymbolsTests", dependencies: ["MCPKitSymbols"]),
     .testTarget(name: "MCPKitActivityTests", dependencies: ["MCPKitActivity", "MCPKit"]),
     // The client-wiring controller's policy, against config files in a scratch folder. No view
     // is drawn: what a row shows is a function of `status(of:)`, which is what this tests.
