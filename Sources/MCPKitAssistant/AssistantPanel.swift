@@ -760,13 +760,38 @@ private struct Suggestions: View {
         } label: {
           Text(suggestion)
             .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(.bordered)
+        #if os(macOS)
+          .buttonStyle(SuggestionButtonStyle())
+        #else
+          .buttonStyle(.bordered)
+        #endif
       }
     }
   }
 }
+
+#if os(macOS)
+  /// A question on as many lines as it takes: the Mac's bordered button cuts its label to one,
+  /// and a window's column is narrower than the panel's window.
+  private struct SuggestionButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+      configuration.label
+        .foregroundStyle(isEnabled ? .primary : .tertiary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(
+          configuration.isPressed ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.quaternary),
+          in: .rect(cornerRadius: 6)
+        )
+        .contentShape(.rect(cornerRadius: 6))
+    }
+  }
+#endif
 
 /// The assistant's mark, large, on a disc of the accent: what an empty conversation opens on,
 /// and what an app puts on a page of its own about the assistant (an offer, a first run) so
