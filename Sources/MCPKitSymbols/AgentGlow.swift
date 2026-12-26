@@ -25,8 +25,8 @@ public final class AgentGlow<Item: Hashable & Sendable> {
 
   /// How long a change stays lit before it fades.
   @ObservationIgnored public var duration: Duration
-  /// What takes `shown` out in its time, for a test to await.
-  @ObservationIgnored public private(set) var expiry: Task<Void, Never>?
+  /// What takes `shown` out in its time. Not public: cancelled from outside, nothing would.
+  @ObservationIgnored private(set) var expiry: Task<Void, Never>?
 
   public init(duration: Duration = .seconds(2)) { self.duration = duration }
 
@@ -54,6 +54,11 @@ public final class AgentGlow<Item: Hashable & Sendable> {
     guard let shown, !shown.isFading else { return }
     show(shown.items, until: .now)
     self.shown?.isFading = true
+  }
+
+  /// Returns once nothing is lit any more, for a test to wait on.
+  public func waitUntilOut() async {
+    while let expiry, shown != nil { await expiry.value }
   }
 
   private func show(_ items: Set<Item>, until end: ContinuousClock.Instant) {
