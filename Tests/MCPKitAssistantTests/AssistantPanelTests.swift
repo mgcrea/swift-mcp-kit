@@ -27,6 +27,28 @@
       #expect(stage.distanceFromEnd < 40)
     }
 
+    /// AppKit takes a window's least size from its content measured at no size.
+    @Test("What the relay refused asks for no taller a window")
+    func refusalKeepsTheWindow() async throws {
+      struct Refusing: RelayTransport {
+        func turn(_ request: RelayTurnRequest) -> AsyncThrowingStream<RelayEvent, any Error> {
+          AsyncThrowingStream {
+            $0.finish(throwing: RelayError(code: .noSubscription, message: "No subscription."))
+          }
+        }
+      }
+      let session = AssistantSession(
+        configuration: AssistantConfiguration(app: "panel", appName: "Test", instructions: ""),
+        transport: Refusing(), tools: ToolTable())
+      let host = NSHostingController(rootView: AssistantPanel(session: session))
+      let before = host.sizeThatFits(in: .zero).height
+      session.send("Who is Marie?")
+      while session.isWorking { try await Task.sleep(for: .milliseconds(2)) }
+      #expect(session.error != nil)
+      try await Task.sleep(for: .milliseconds(50))
+      #expect(host.sizeThatFits(in: .zero).height == before)
+    }
+
     @Test("The end is followed through growth and shrinking, and let go only by going up")
     func rule() {
       func follows(_ from: (CGFloat, CGFloat), _ to: (CGFloat, CGFloat), byPerson: Bool) -> Bool {

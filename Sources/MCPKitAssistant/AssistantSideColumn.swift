@@ -73,46 +73,85 @@ public enum AssistantSideColumnPane: Hashable, Sendable {
 
   /// The toolbar's Assistant button: lit while the conversation is in the window's right column,
   /// and a click shows it or puts it away. Beside `InspectorToolbarToggle`, last in the toolbar,
-  /// above the column the two share. The MCP server keeps a button of its own
-  /// (`MCPToolbarButton.besideAssistant()` in `MCPKitUI`).
+  /// above the column the two share.
+  ///
+  /// The MCP server has no button beside it: its own is in the conversation's header
+  /// (`AssistantPanel.mcpServer(_:)`), and `light` says here what cannot wait for the column to
+  /// be open. An app where the person can hide this button shows the server's in its place.
   public struct AssistantToolbarToggle: View {
     @Binding private var isOn: Bool
     private let toolbarShowsTitles: Bool
+    private let light: ((Date) -> AgentsLight?)?
 
     /// - Parameters:
     ///   - isOn: `AssistantSideColumnPane.assistant.isShown(column:pane:)`.
     ///   - toolbarShowsTitles: For a window whose toolbar writes each item's title under its
     ///     glyph (`windowToolbarLabelStyle(fixed: .titleAndIcon)`), which leaves the button
     ///     without the word of its own.
-    public init(isOn: Binding<Bool>, toolbarShowsTitles: Bool = false) {
+    ///   - light: The MCP server's light at a time given, `MCPStatus.assistantLight(_:)`
+    ///     (`MCPKitUI`), on the glyph's corner while the column is away. Nil for an app with no
+    ///     server.
+    public init(
+      isOn: Binding<Bool>, toolbarShowsTitles: Bool = false,
+      light: ((Date) -> AgentsLight?)? = nil
+    ) {
       _isOn = isOn
       self.toolbarShowsTitles = toolbarShowsTitles
+      self.light = light
     }
 
     public var body: some View {
+      if let light {
+        // Redrawn every few seconds, for the light to go out once an agent has finished.
+        TimelineView(.periodic(from: .now, by: 10)) { context in
+          // Not while the column is open: the server's button in its header has the light, and a
+          // dot can be lost on the colour of a button that is on.
+          toggle(isOn ? nil : light(context.date))
+        }
+      } else {
+        toggle(nil)
+      }
+    }
+
+    private func toggle(_ light: AgentsLight?) -> some View {
       Toggle(isOn: $isOn) {
         if toolbarShowsTitles {
           Label {
             Text(localized("Assistant"))
           } icon: {
-            glyph
+            glyph(light)
           }
         } else {
           // In words, since a glyph alone told nobody an assistant was there. A row rather than a
           // `Label`: a Mac toolbar draws one half of a label, whatever style it is given
           // (Calque, macOS 27, 2026-12-19).
           HStack(spacing: 5) {
-            glyph
+            glyph(light)
             Text(localized("Assistant"))
           }
         }
       }
       .toggleStyle(.button)
-      .help(isOn ? localized("Hide the assistant") : localized("Show the assistant"))
+      .help(help(light))
+      // In the name rather than the value, which says whether the button is on.
+      .accessibilityLabel(
+        [localized("Assistant"), light?.summary].compactMap(\.self).joined(separator: ", ")
+      )
       .accessibilityIdentifier("toolbar.assistant")
     }
 
-    @ViewBuilder private var glyph: some View {
+    private func help(_ light: AgentsLight?) -> String {
+      let action = isOn ? localized("Hide the assistant") : localized("Show the assistant")
+      return [action, light?.summary].compactMap(\.self).joined(separator: " · ")
+    }
+
+    private func glyph(_ light: AgentsLight?) -> some View {
+      image
+        .overlay(alignment: .bottomTrailing) { if let light { AgentsLightDot(light) } }
+        .padding(.trailing, 3)
+    }
+
+    @ViewBuilder private var image: some View {
       // AppKit toolbar items need the package symbol as an NSImage.
       if let image = AgentsGlyph.nsImage(pointSize: 16, weight: .medium) {
         Image(nsImage: image)

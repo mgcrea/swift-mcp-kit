@@ -26,8 +26,10 @@ public struct AssistantPanel: View {
 
   @Environment(\.isAssistantWindow) private var isWindow
   private var welcome: AnyView?
-  /// The app's own buttons in the column's header (`columnActions(_:)`).
-  private var columnActions: AnyView?
+  /// The app's own actions in the header's More menu (`moreActions(_:)`).
+  private var moreActions: AnyView?
+  /// The MCP server's button in the header (`mcpServer(_:)`).
+  private var mcpServer: AnyView?
   /// The column's way to a window of its own (`separateWindow(_:)`).
   private var separateWindow: (() -> Void)?
   /// `conversationDisabled(_:)`.
@@ -40,16 +42,26 @@ public struct AssistantPanel: View {
     return copy
   }
 
-  /// The app's own buttons in the panel's header, before New Conversation: its plans, an
-  /// export. Icons there, with their labels for help and VoiceOver. Not drawn in a window of
-  /// the panel's own, whose toolbar is the app's to fill.
-  public func columnActions<Content: View>(@ViewBuilder _ content: () -> Content) -> Self {
+  /// The app's own actions in the More menu of the panel's header: its plans, an export. Plain
+  /// buttons: a menu's content is no place for a `task`, an alert or a file exporter, which go
+  /// on the panel. Not drawn in a window of the panel's own, whose toolbar is the app's to fill.
+  public func moreActions<Content: View>(@ViewBuilder _ content: () -> Content) -> Self {
     var copy = self
-    copy.columnActions = AnyView(content())
+    copy.moreActions = AnyView(content())
     return copy
   }
 
-  /// With Open in Separate Window in the panel's header, for a panel in a column of the app's
+  /// The app's MCP server in the panel's header, for the agents that are not this one: its
+  /// `MCPToolbarButton`, with `besideAssistant()` (`MCPKitUI`). The window's toolbar then has
+  /// no button for it, only a light on the Assistant toggle (`AssistantToolbarToggle`). Not
+  /// drawn in a window of the panel's own.
+  public func mcpServer<Content: View>(@ViewBuilder _ content: () -> Content) -> Self {
+    var copy = self
+    copy.mcpServer = AnyView(content())
+    return copy
+  }
+
+  /// With Open in Separate Window in the header's More menu, for a panel in a column of the app's
   /// window: `action` opens the assistant's own window and puts the column back on the inspector.
   public func separateWindow(_ action: @escaping () -> Void) -> Self {
     var copy = self
@@ -58,8 +70,8 @@ public struct AssistantPanel: View {
   }
 
   /// Shuts the conversation, its composer and New Conversation while the app waits for something
-  /// else to be settled first. The app's own buttons in the header, and the way to a separate
-  /// window, stay: `.disabled` on the whole panel would take those too.
+  /// else to be settled first. The header's More menu and the MCP server's button stay:
+  /// `.disabled` on the whole panel would take those too.
   public func conversationDisabled(_ isDisabled: Bool) -> Self {
     var copy = self
     copy.isConversationDisabled = isDisabled
@@ -175,6 +187,10 @@ public struct AssistantPanel: View {
           }
           .padding(12)
         }
+        // Asks for no height of its own. A window takes its least size from its content measured
+        // at no width at all, where an error card's text runs to a letter a line: one refusal
+        // made the app's window as tall as the screen (Calque, 2026-12-26).
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .disabled(isConversationDisabled)
     }
     .onChange(of: session.items.isEmpty) { _, empty in if empty { stronger = false } }
@@ -274,14 +290,8 @@ public struct AssistantPanel: View {
       Spacer(minLength: 0)
       allowance
       Group {
-        columnActions
-        if let separateWindow {
-          Button(
-            localized("Open in Separate Window"), systemImage: "macwindow.on.rectangle",
-            action: separateWindow
-          )
-          .help(localized("Open in Separate Window"))
-        }
+        mcpServer
+        more
         newConversation
       }
       .labelStyle(.iconOnly)
@@ -289,6 +299,34 @@ public struct AssistantPanel: View {
     }
     .padding(.horizontal, 12)
     .padding(.vertical, 8)
+  }
+
+  /// What is wanted now and then, in one menu: the header is a column's, with little room
+  /// beside the name of what the conversation is about.
+  @ViewBuilder private var more: some View {
+    if moreActions != nil || separateWindow != nil {
+      Menu {
+        Group {
+          moreActions
+          if let separateWindow {
+            Button(
+              localized("Open in Separate Window"), systemImage: "macwindow.on.rectangle",
+              action: separateWindow)
+          }
+        }
+        .labelStyle(.titleAndIcon)
+      } label: {
+        Label(localized("More"), systemImage: "ellipsis.circle")
+      }
+      .menuStyle(.button)
+      .menuIndicator(.hidden)
+      // A menu's label draws in the primary colour, brighter than the buttons beside it, and takes
+      // another from the tint alone.
+      .tint(.secondary)
+      .fixedSize()
+      .help(localized("More"))
+      .accessibilityIdentifier("assistant.more")
+    }
   }
 
   @ViewBuilder private var allowance: some View {

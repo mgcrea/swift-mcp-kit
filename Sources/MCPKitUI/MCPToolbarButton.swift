@@ -145,17 +145,7 @@
     }
 
     @ViewBuilder private func light(_ status: MCPStatus) -> some View {
-      if let tint = status.tint {
-        Image(systemName: "circle.fill")
-          .font(.system(size: 5))
-          .foregroundStyle(tint)
-          // Once for each request served, never for as long as the status reads working: an
-          // effect still running inside an `NSToolbar` item has AppKit lay the whole toolbar out
-          // again at every frame, about a third of a core for a status dot, and with an agent
-          // asking every minute or two it never stopped (Maquette, 2026-11-26).
-          .symbolEffect(.pulse, options: .nonRepeating, value: activity.lastServed)
-          .offset(x: 2, y: 0)
-      }
+      if let light = status.light(activity) { AgentsLightDot(light) }
     }
 
     private func help(_ status: MCPStatus) -> String {
@@ -342,9 +332,10 @@
   }
 
   extension MCPToolbarButton {
-    /// For a toolbar where the app's assistant has a button of its own, which shows it in the
-    /// window (`AssistantToolbarToggle` in `MCPKitAssistant`): this one is the server's alone,
-    /// and draws the triangle without the assistant's sparkle, so the two are told apart.
+    /// For an app with an assistant of its own, whose glyph is this one's with a sparkle: the
+    /// server's draws the plain triangle, in the header of the assistant's panel
+    /// (`AssistantPanel.mcpServer(_:)` in `MCPKitAssistant`), and in the toolbar of a window
+    /// that does not offer the assistant.
     public func besideAssistant() -> Self {
       var copy = self
       copy.isBesideAssistant = true
