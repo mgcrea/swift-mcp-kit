@@ -48,6 +48,14 @@ final class ScriptedRelay: RelayTransport, @unchecked Sendable {
   }
 }
 
+/// A relay whose one turn is fed by the test.
+private struct FedRelay: RelayTransport {
+  let events: AsyncThrowingStream<RelayEvent, any Error>
+  func skills() async throws -> AssistantSkillCatalog { .empty }
+  func upload(image: Data, mimeType: String) async throws -> URL { throw URLError(.badURL) }
+  func turn(_ request: RelayTurnRequest) -> AsyncThrowingStream<RelayEvent, any Error> { events }
+}
+
 private func text(_ value: String) -> JSONValue {
   .object(["type": "text", "text": .string(value)])
 }
@@ -88,6 +96,46 @@ private func answered(_ session: AssistantSession) async {
 @MainActor
 @Suite("The assistant's conversation loop")
 struct AssistantSessionTests {
+  @Test("A stopped reply keeps every word received, though text is shown in batches")
+  func stoppedStreamIsWhole() async throws {
+    let (events, feed) = AsyncThrowingStream<RelayEvent, any Error>.makeStream()
+    let session = AssistantSession(
+      configuration: configuration, transport: FedRelay(events: events), tools: table())
+    session.send("Who?")
+    for word in ["One", " two", " three"] { feed.yield(.text(word)) }
+    while session.items.last?.kind == .reply("") || session.items.count < 2 { await Task.yield() }
+    // The first words are shown at once; the rest may still be waiting for their batch.
+    for _ in 0..<50 { await Task.yield() }
+    session.stop()
+    await answered(session)
+    #expect(session.items.map(\.kind).contains(.reply("One two three")))
+  }
+
+  @Test("Clearing mid-reply leaves nothing to come back")
+  func clearedStreamStaysCleared() async throws {
+    let (events, feed) = AsyncThrowingStream<RelayEvent, any Error>.makeStream()
+    let session = AssistantSession(
+      configuration: configuration, transport: FedRelay(events: events), tools: table())
+    session.send("Who?")
+    feed.yield(.text("One"))
+    feed.yield(.text(" two"))
+    while session.items.count < 2 { await Task.yield() }
+    session.clear()
+    try await Task.sleep(for: AssistantSession.showInterval * 2)
+    #expect(session.items.isEmpty)
+  }
+
+  @Test("The app hears of a question before any tool of it runs, and not of an empty one")
+  func onQuestion() async {
+    let relay = ScriptedRelay([[.message(content: [text("Yes.")], stopReason: "end_turn")]])
+    let session = AssistantSession(configuration: configuration, transport: relay, tools: table())
+    var heard: [Int] = []
+    session.onQuestion = { heard.append(relay.requests.count) }
+    session.send("  ")
+    session.send("Who?")
+    await answered(session)
+    #expect(heard == [0])
+  }
 
   @Test func aReplyWithoutToolsEndsTheQuestion() async {
     let relay = ScriptedRelay([

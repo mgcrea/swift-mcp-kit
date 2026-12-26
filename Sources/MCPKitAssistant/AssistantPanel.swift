@@ -16,6 +16,8 @@ public struct AssistantPanel: View {
   /// The app's privacy policy, linked from the consent sheet.
   let privacyPolicy: URL?
 
+  /// The header's title in place of "Assistant" (`title(_:)`).
+  private var title: Text?
   /// What the empty conversation offers above its suggestions (`starters(_:)`).
   private var starters: [AssistantStarter] = []
   /// The app's way to the purchase that opens the relay's trial (`trialOffer(_:action:)`),
@@ -32,7 +34,6 @@ public struct AssistantPanel: View {
     return copy
   }
 
-  @State private var draft = ""
   @State private var pending: String?
   @State private var isSubscribing = false
   /// Whether the assistant runs on its trial (`AssistantSubscription.showsTrial`), read
@@ -177,7 +178,7 @@ public struct AssistantPanel: View {
           pending = nil
         },
         decline: {
-          if let pending { draft = pending }
+          if let pending { session.draft = pending }
           pending = nil
         })
     }
@@ -232,7 +233,7 @@ public struct AssistantPanel: View {
   private var header: some View {
     HStack(spacing: 8) {
       Label {
-        Text(localized("Assistant"))
+        (title ?? Text(localized("Assistant"))).lineLimit(1).truncationMode(.middle)
       } icon: {
         AgentsGlyph()
       }
@@ -278,30 +279,43 @@ public struct AssistantPanel: View {
 
   // MARK: - Transcript
 
-  private var transcript: some View {
-    ScrollViewReader { proxy in
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 12) {
-          if session.items.isEmpty {
-            Suggestions(
-              welcome: welcome, appName: session.configuration.appName, starters: starters,
-              suggestions: session.configuration.suggestions, start: start, ask: ask)
-          }
-          ForEach(session.items) { item in
-            ItemView(item: item, isLast: item.id == session.items.last?.id && session.isWorking)
-              .id(item.id)
-          }
-          if session.isWorking, case .tool = session.items.last?.kind {
-            ProgressView().controlSize(.small).padding(.leading, 4)
-          }
+  @ViewBuilder private var transcript: some View {
+    let question = session.items.last { $0.isQuestion }?.id
+    if session.items.isEmpty {
+      // The welcome, read from its top however short the panel is.
+      conversation
+    } else if #available(macOS 15, iOS 18, *) {
+      conversation.modifier(FollowsEnd(question: question, isWorking: session.isWorking))
+    } else {
+      // iOS 17 has one anchor for everything, which would also set a short conversation at the
+      // bottom, and tells nothing of the scroll: the last row is brought into sight as it grows,
+      // whoever scrolled up included.
+      ScrollViewReader { proxy in
+        conversation.onChange(of: session.items.last) { _, last in
+          if let last { proxy.scrollTo(last.id, anchor: .bottom) }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
       }
-      .onChange(of: session.items.last) { _, last in
-        guard let last else { return }
-        withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last.id, anchor: .bottom) }
+    }
+  }
+
+  private var conversation: some View {
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: 12) {
+        if session.items.isEmpty {
+          Suggestions(
+            welcome: welcome, appName: session.configuration.appName, starters: starters,
+            suggestions: session.configuration.suggestions, start: start, ask: ask)
+        }
+        ForEach(session.items) { item in
+          ItemView(item: item, isLast: item.id == session.items.last?.id && session.isWorking)
+            .id(item.id)
+        }
+        if session.isWorking, case .tool = session.items.last?.kind {
+          ProgressView().controlSize(.small).padding(.leading, 4)
+        }
       }
+      .padding(12)
+      .frame(maxWidth: .infinity, alignment: .leading)
     }
   }
 
@@ -310,7 +324,7 @@ public struct AssistantPanel: View {
   private var composer: some View {
     HStack(alignment: .bottom, spacing: 8) {
       TextField(
-        localized("Ask \(session.configuration.appName)"), text: $draft, axis: .vertical
+        localized("Ask \(session.configuration.appName)"), text: $session.draft, axis: .vertical
       )
       .textFieldStyle(.plain)
       .lineLimit(1...6)
@@ -337,7 +351,7 @@ public struct AssistantPanel: View {
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
-        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .disabled(session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         .help(localized("Ask"))
       }
     }
@@ -354,9 +368,9 @@ public struct AssistantPanel: View {
   }
 
   private func submit() {
-    let question = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    let question = session.draft.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !question.isEmpty, !session.isWorking else { return }
-    draft = ""
+    session.draft = ""
     ask(question)
   }
 
@@ -366,7 +380,7 @@ public struct AssistantPanel: View {
       perform()
     case .draft(let text):
       // Written into the composer and left there: the person finishes the sentence.
-      draft = text
+      session.draft = text
       isComposing = true
     }
   }
@@ -386,6 +400,15 @@ public struct AssistantPanel: View {
 }
 
 extension AssistantPanel {
+  /// With `title` in the panel's own header, where an app's surroundings already say
+  /// Assistant: the document the conversation is about, say. A dedicated window
+  /// (`assistantWindowStyle()`) has no such header and keeps its title.
+  public func title(_ title: Text) -> Self {
+    var copy = self
+    copy.title = title
+    return copy
+  }
+
   /// With the app's own ways to begin, drawn as buttons in the middle of an empty
   /// conversation, above the suggested questions: a file to open, a request to finish.
   public func starters(_ starters: [AssistantStarter]) -> Self {
@@ -444,6 +467,93 @@ public struct AssistantStarter: Identifiable {
 
 // MARK: - Pieces
 
+/// Opens the transcript at its end and keeps it there as it grows, until the person scrolls up to
+/// read, whom growth then leaves where they are. A new question brings the end back into sight,
+/// and following with it.
+///
+/// The scroll view's own anchor does it, not a `scrollTo` at each change: animated, that one cost
+/// more than the text it followed, and it took back whoever had scrolled up. But the anchor holds
+/// only from the very end, and once a lazy row's height or the composer's catches it a little
+/// short, it lets go for good (seen in a Release build, 2026-12-26): `FollowedEnd` says when
+/// the end was lost to anything but the person, and it is taken again.
+@available(macOS 15, iOS 18, *)
+private struct FollowsEnd: ViewModifier {
+  let question: UUID?
+  let isWorking: Bool
+  /// The answer ended a moment ago, and its last words and the composer's row that comes back
+  /// with them are in place. From then on nothing is followed: a tool's row opened to be read
+  /// grows the transcript too, and stays where it was clicked.
+  @State private var isSettled = false
+  @State private var position = ScrollPosition(edge: .bottom)
+  @State private var isFollowing = true
+  @State private var isScrolling = false
+
+  func body(content: Content) -> some View {
+    content
+      .defaultScrollAnchor(.bottom, for: .initialOffset)
+      .defaultScrollAnchor(isSettled ? nil : .bottom, for: .sizeChanges)
+      .scrollPosition($position)
+      .onScrollGeometryChange(for: FollowedEnd.self) { geometry in
+        FollowedEnd(
+          offset: geometry.contentOffset.y,
+          // `containerSize` leaves the insets out, the composer's here (measured on macOS 27).
+          end: geometry.contentSize.height - geometry.containerSize.height
+            - geometry.contentInsets.top)
+      } action: { old, new in
+        let follows = new.isFollowed(from: old, following: isFollowing, byPerson: isScrolling)
+        if follows != isFollowing { isFollowing = follows }
+        // As it grows only: taken again at every move, the end would fight the scroller's knob.
+        if follows, !isSettled, !new.isAtEnd, new.end != old.end {
+          position.scrollTo(edge: .bottom)
+        }
+      }
+      // Reported for a trackpad and for a wheel without gestures alike.
+      .onScrollPhaseChange { _, phase in
+        isScrolling = phase != .idle && phase != .animating
+      }
+      .task(id: isWorking) {
+        guard !isWorking else {
+          isSettled = false
+          return
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+        if !Task.isCancelled { isSettled = true }
+      }
+      .onChange(of: question) { _, question in
+        guard question != nil else { return }
+        isFollowing = true
+        isSettled = false
+        position.scrollTo(edge: .bottom)
+      }
+  }
+}
+
+/// Where the transcript is scrolled to, and the offset that shows its end.
+struct FollowedEnd: Equatable {
+  var offset: CGFloat
+  var end: CGFloat
+
+  /// At its end, or all in sight.
+  var isAtEnd: Bool { end - offset < 2 }
+
+  /// How far short of the end a move nobody made may leave it. A text view that grows can nudge
+  /// the transcript up by its padding, 12 points.
+  static let nudge: CGFloat = 40
+
+  /// Whether the end is still followed after a move from `old`: no longer once it went up
+  /// while the person was scrolling, or by more than a `nudge` otherwise (the scroller's knob, a
+  /// key); again once back at the end; as before when it only
+  /// grew.
+  func isFollowed(from old: FollowedEnd, following: Bool, byPerson: Bool) -> Bool {
+    if isAtEnd { return true }
+    // From the end at most, so a transcript that shrank is not a move up: a row that proves shorter than guessed leaves the offset past the
+    // end for one change, and the next one brings it back.
+    let up = min(old.offset, old.end, end) - offset
+    guard up > 0 else { return following }
+    return !byPerson && following && end - offset <= Self.nudge
+  }
+}
+
 private struct ItemView: View {
   let item: AssistantItem
   let isLast: Bool
@@ -459,12 +569,13 @@ private struct ItemView: View {
         .frame(maxWidth: .infinity, alignment: .trailing)
     case .reply(let text):
       // The assistant's mark in the margin, so a reply is told from a notice at a glance. It
-      // pulses for as long as this reply is still being written.
+      // takes the tint for as long as this reply is still being written. It used to pulse: an
+      // effect left running lays the whole transcript out again at every frame, three quarters
+      // of a core while an answer streamed (2026-12-26).
       HStack(alignment: .top, spacing: 8) {
         AgentsGlyph()
           .font(.callout)
-          .foregroundStyle(.secondary)
-          .symbolEffect(.pulse, isActive: isLast)
+          .foregroundStyle(isLast ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
           .padding(.top, 2)
           .accessibilityHidden(true)
         if text.isEmpty {

@@ -104,6 +104,10 @@ public struct AssistantItem: Identifiable, Sendable, Equatable {
   public let id: UUID
   public var kind: Kind
 
+  var isQuestion: Bool {
+    if case .question = kind { true } else { false }
+  }
+
   init(_ kind: Kind) {
     id = UUID()
     self.kind = kind
@@ -148,6 +152,15 @@ public final class AssistantSession {
   /// unconfigured task's drawing still wants checking.
   @ObservationIgnored public var onTaskAnswered: (@MainActor (AssistantTaskStatus) -> Void)?
 
+  /// What is written in the composer and not asked yet. The conversation's rather than the
+  /// panel's, so it survives a panel an app takes away and puts back (a column that switches
+  /// between two things), and a second panel on the same conversation shows it too.
+  public var draft = ""
+  /// Called as each question is asked, before any turn or tool of it runs: where an app settles
+  /// what the question is about (the document in front, say), so that the person moving to
+  /// another window while it is answered does not change it.
+  @ObservationIgnored public var onQuestion: (@MainActor () -> Void)?
+
   public let configuration: AssistantConfiguration
   @ObservationIgnored private let transport: any RelayTransport
   @ObservationIgnored private let tools: ToolTable
@@ -182,6 +195,13 @@ public final class AssistantSession {
   /// How this question's run ended, for the task's phase.
   @ObservationIgnored private var runAnswered = false
   @ObservationIgnored private var runPaused = false
+  /// The reply being streamed, as far as it was received, and the item it is shown in.
+  @ObservationIgnored private var streamed: (index: Int, text: String)?
+  /// The next time `streamed` is shown, while one is due.
+  @ObservationIgnored private var showing: Task<Void, Never>?
+  /// How long a reply's text gathers before it is shown. A relay sends a few characters at a
+  /// time, 80 times a second or more, and each showing lays the reply out again.
+  static let showInterval = Duration.milliseconds(50)
   /// The clock, which tests set.
   @ObservationIgnored var now: @MainActor () -> Date = { Date() }
 
@@ -222,6 +242,7 @@ public final class AssistantSession {
       task = nil
       pin = nil
     }
+    onQuestion?()
     items.append(AssistantItem(.question(question)))
     begin([.object(["type": "text", "text": .string(question)])], stronger: stronger)
   }
@@ -417,6 +438,7 @@ public final class AssistantSession {
     }
     stop()
     generation += 1
+    dropStream()
     runTask = nil
     task = nil
     pin = nil
@@ -493,7 +515,7 @@ public final class AssistantSession {
             admitted = info
           case .text(let delta):
             reply += delta
-            items[replyIndex].kind = .reply(reply)
+            show(reply, at: replyIndex)
           case .message(let content, let stopReason):
             finished = (content, stopReason)
           case .usage(let used, let allowance):
@@ -502,8 +524,11 @@ public final class AssistantSession {
             error = relayError
           }
         }
+        guard generation == run else { return }
+        endStream()
       } catch {
         guard generation == run else { return }
+        endStream()
         if Task.isCancelled {
           dropEmptyReply(at: replyIndex)
           return notice(stopped)
@@ -982,6 +1007,38 @@ public final class AssistantSession {
     } else {
       messages.append(.object(["role": "user", "content": .array(content)]))
     }
+  }
+
+  /// Shows a reply's text as it grows: its first words at once, then every `showInterval`.
+  private func show(_ text: String, at index: Int) {
+    let isFirst = streamed == nil
+    streamed = (index, text)
+    if isFirst { showStreamed() }
+    guard showing == nil else { return }
+    showing = Task { [weak self] in
+      try? await Task.sleep(for: Self.showInterval)
+      guard !Task.isCancelled, let self else { return }
+      self.showing = nil
+      self.showStreamed()
+    }
+  }
+
+  private func showStreamed() {
+    guard let streamed, items.indices.contains(streamed.index) else { return }
+    let kind = AssistantItem.Kind.reply(streamed.text)
+    if items[streamed.index].kind != kind { items[streamed.index].kind = kind }
+  }
+
+  /// The stream ended, however it did: what is left of its text is shown now.
+  private func endStream() {
+    showStreamed()
+    dropStream()
+  }
+
+  private func dropStream() {
+    showing?.cancel()
+    showing = nil
+    streamed = nil
   }
 
   private func dropEmptyReply(at index: Int) {
