@@ -37,6 +37,7 @@
     private let statusView: (MCPStatus) -> AnyView
     private var guide: (title: Text, action: () -> Void)?
     private var assistant: (title: Text, detail: Text?, action: () -> Void)?
+    private var isBesideAssistant = false
 
     @State private var isPresented = false
     /// The client's setup, shown in place of the rest of the popover, with a way back. In place rather than in a popover of its own: one opened from inside
@@ -129,7 +130,7 @@
     @ViewBuilder private var toolbarImage: some View {
       #if os(macOS)
         // AppKit toolbar items need the package symbol as an NSImage.
-        if let image = AgentsGlyph.nsImage(pointSize: 16, weight: .medium) {
+        if !isBesideAssistant, let image = AgentsGlyph.nsImage(pointSize: 16, weight: .medium) {
           Image(nsImage: image)
         } else {
           Image(systemName: "point.3.connected.trianglepath.dotted")
@@ -258,8 +259,15 @@
           Divider()
         }
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-          AgentsGlyph()
-            .foregroundStyle(.secondary)
+          Group {
+            if isBesideAssistant {
+              Image(systemName: "point.3.connected.trianglepath.dotted")
+                .accessibilityHidden(true)
+            } else {
+              AgentsGlyph()
+            }
+          }
+          .foregroundStyle(.secondary)
           Text(localized("MCP Server"))
             .font(.headline)
           Spacer()
@@ -325,6 +333,17 @@
     {
       var copy = self
       copy.assistant = (title, detail, action)
+      return copy
+    }
+  }
+
+  extension MCPToolbarButton {
+    /// For a toolbar where the app's assistant has a button of its own, which shows it in the
+    /// window (`AssistantToolbarToggle` in `MCPKitAssistant`): this one is the server's alone,
+    /// and draws the triangle without the assistant's sparkle, so the two are told apart.
+    public func besideAssistant() -> Self {
+      var copy = self
+      copy.isBesideAssistant = true
       return copy
     }
   }

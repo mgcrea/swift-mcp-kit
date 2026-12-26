@@ -1,0 +1,121 @@
+import MCPKitSymbols
+import SwiftUI
+
+/// What a window's right column shows: the app's inspector, or the assistant's conversation.
+public enum AssistantSideColumnPane: Hashable, Sendable {
+  case inspector, assistant
+
+  /// Whether this pane is the one on screen, for its toggle in the toolbar.
+  ///
+  /// Two toggles share one column, so at most one of them is on: turning one on brings the
+  /// column out on its pane, whatever it showed, and turning it off puts the column away and
+  /// leaves the pane as it is, which is where the column comes back.
+  @MainActor public func isShown(
+    column: Binding<Bool>, pane: Binding<AssistantSideColumnPane>
+  ) -> Binding<Bool> {
+    Binding(
+      get: { column.wrappedValue && pane.wrappedValue == self },
+      set: { shows in
+        if shows {
+          pane.wrappedValue = self
+          column.wrappedValue = true
+        } else if pane.wrappedValue == self {
+          column.wrappedValue = false
+        }
+      })
+  }
+}
+
+#if os(macOS)
+  /// A document window's right column, for the content of `.inspector(isPresented:)`: the app's
+  /// inspector, or the assistant's conversation beside the document it changes. Which of the
+  /// two is chosen in the toolbar (`AssistantToolbarToggle`, `InspectorToolbarToggle`), so the
+  /// column has no switch of its own.
+  ///
+  /// The inspector stays in place under the conversation, so that coming back finds its tab, its
+  /// scroll and what was typed in it. The conversation is made as it is shown, which puts the
+  /// insertion point in its composer; what it holds is the session's, the draft included, so
+  /// every window's column and the Assistant window show the same one.
+  public struct AssistantSideColumn<Inspector: View, Conversation: View>: View {
+    private let showsAssistant: Bool
+    private let inspector: Inspector
+    private let conversation: () -> Conversation
+
+    /// - Parameter showsAssistant: False too where the app does not offer the assistant at all:
+    ///   the column is then the inspector alone.
+    public init(
+      showsAssistant: Bool, @ViewBuilder inspector: () -> Inspector,
+      @ViewBuilder conversation: @escaping () -> Conversation
+    ) {
+      self.showsAssistant = showsAssistant
+      self.inspector = inspector()
+      self.conversation = conversation
+    }
+
+    public var body: some View {
+      ZStack {
+        inspector
+          .opacity(showsAssistant ? 0 : 1)
+          // Takes the focus out of a field too, which commits what was typed in it.
+          .disabled(showsAssistant)
+          .allowsHitTesting(!showsAssistant)
+          .accessibilityHidden(showsAssistant)
+        if showsAssistant { conversation() }
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+  }
+
+  /// The toolbar's Assistant button: lit while the conversation is in the window's right column,
+  /// and a click shows it or puts it away. Beside `InspectorToolbarToggle`, last in the toolbar,
+  /// above the column the two share. The MCP server keeps a button of its own
+  /// (`MCPToolbarButton.besideAssistant()` in `MCPKitUI`).
+  public struct AssistantToolbarToggle: View {
+    @Binding private var isOn: Bool
+
+    /// - Parameter isOn: `AssistantSideColumnPane.assistant.isShown(column:pane:)`.
+    public init(isOn: Binding<Bool>) { _isOn = isOn }
+
+    public var body: some View {
+      Toggle(isOn: $isOn) {
+        // In words, since a glyph alone told nobody an assistant was there. A row rather than a
+        // `Label`: a Mac toolbar draws one half of a label, whatever style it is given
+        // (Calque, macOS 27, 2026-12-19).
+        HStack(spacing: 5) {
+          glyph
+          Text(localized("Assistant"))
+        }
+      }
+      .toggleStyle(.button)
+      .help(isOn ? localized("Hide the assistant") : localized("Show the assistant"))
+      .accessibilityIdentifier("toolbar.assistant")
+    }
+
+    @ViewBuilder private var glyph: some View {
+      // AppKit toolbar items need the package symbol as an NSImage.
+      if let image = AgentsGlyph.nsImage(pointSize: 16, weight: .medium) {
+        Image(nsImage: image)
+      } else {
+        AgentsGlyph()
+      }
+    }
+  }
+
+  /// The toolbar's Inspector button, the pair of `AssistantToolbarToggle`: lit while the
+  /// inspector is in the window's right column.
+  public struct InspectorToolbarToggle: View {
+    @Binding private var isOn: Bool
+
+    /// - Parameter isOn: `AssistantSideColumnPane.inspector.isShown(column:pane:)`.
+    public init(isOn: Binding<Bool>) { _isOn = isOn }
+
+    public var body: some View {
+      Toggle(isOn: $isOn) {
+        Label(localized("Inspector"), systemImage: "sidebar.trailing")
+      }
+      .toggleStyle(.button)
+      .help(isOn ? localized("Hide the inspector") : localized("Show the inspector"))
+      .accessibilityIdentifier("toolbar.inspector")
+    }
+  }
+#endif

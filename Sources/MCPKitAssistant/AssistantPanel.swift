@@ -26,11 +26,32 @@ public struct AssistantPanel: View {
 
   @Environment(\.isAssistantWindow) private var isWindow
   private var welcome: AnyView?
+  /// The app's own buttons in the column's header (`columnActions(_:)`).
+  private var columnActions: AnyView?
+  /// The column's way to a window of its own (`separateWindow(_:)`).
+  private var separateWindow: (() -> Void)?
   @State private var stronger = false
 
   public func windowWelcome<Content: View>(@ViewBuilder content: () -> Content) -> Self {
     var copy = self
     copy.welcome = AnyView(content())
+    return copy
+  }
+
+  /// The app's own buttons in the panel's header, before New Conversation: its plans, an
+  /// export. Icons there, with their labels for help and VoiceOver. Not drawn in a window of
+  /// the panel's own, whose toolbar is the app's to fill.
+  public func columnActions<Content: View>(@ViewBuilder _ content: () -> Content) -> Self {
+    var copy = self
+    copy.columnActions = AnyView(content())
+    return copy
+  }
+
+  /// With Open in Separate Window in the panel's header, for a panel in a column of the app's
+  /// window: `action` opens the assistant's own window and puts the column back on the inspector.
+  public func separateWindow(_ action: @escaping () -> Void) -> Self {
+    var copy = self
+    copy.separateWindow = action
     return copy
   }
 
@@ -238,9 +259,21 @@ public struct AssistantPanel: View {
         AgentsGlyph()
       }
       .font(.headline)
-      Spacer()
+      Spacer(minLength: 0)
       allowance
-      newConversation.buttonStyle(.borderless)
+      Group {
+        columnActions
+        if let separateWindow {
+          Button(
+            localized("Open in Separate Window"), systemImage: "macwindow.on.rectangle",
+            action: separateWindow
+          )
+          .help(localized("Open in Separate Window"))
+        }
+        newConversation
+      }
+      .labelStyle(.iconOnly)
+      .buttonStyle(.borderless)
     }
     .padding(.horizontal, 12)
     .padding(.vertical, 8)
