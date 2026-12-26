@@ -36,6 +36,11 @@ public enum AssistantSideColumnPane: Hashable, Sendable {
   /// scroll and what was typed in it. The conversation is made as it is shown, which puts the
   /// insertion point in its composer; what it holds is the session's, the draft included, so
   /// every window's column and the Assistant window show the same one.
+  ///
+  /// In a window that deletes its selection on ⌫, give the column the command too, so that it
+  /// never does from beside the conversation:
+  /// `.onDeleteCommand(perform: showsAssistant ? nil : delete)`. Nil shuts the key rather than
+  /// passing it on to the window, so for the inspector it has to be the window's own action.
   public struct AssistantSideColumn<Inspector: View, Conversation: View>: View {
     private let showsAssistant: Bool
     private let inspector: Inspector

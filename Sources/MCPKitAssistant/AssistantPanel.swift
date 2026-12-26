@@ -408,7 +408,17 @@ public struct AssistantPanel: View {
     #if os(macOS)
       // On iOS the field waits for a tap: focusing it here would raise the keyboard at once,
       // which pushes a sheet holding the panel to full height over the app's content.
-      .onAppear { isComposing = true }
+      // A column coming out makes its views before its window can focus one of them, and drops
+      // the request (Filiation, 2026-12-26): asked again until it holds, for a second at most.
+      .task {
+        var held = 0
+        for _ in 0..<10 where held < 2 {
+          held = isComposing ? held + 1 : 0
+          isComposing = true
+          try? await Task.sleep(for: .milliseconds(100))
+          if Task.isCancelled { return }
+        }
+      }
     #endif
   }
 
