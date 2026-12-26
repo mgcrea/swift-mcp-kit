@@ -136,7 +136,11 @@
           Image(systemName: "point.3.connected.trianglepath.dotted")
         }
       #else
-        AgentsGlyph()
+        if isBesideAssistant {
+          Image(systemName: "point.3.connected.trianglepath.dotted")
+        } else {
+          AgentsGlyph()
+        }
       #endif
     }
 

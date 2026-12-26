@@ -30,6 +30,8 @@ public struct AssistantPanel: View {
   private var columnActions: AnyView?
   /// The column's way to a window of its own (`separateWindow(_:)`).
   private var separateWindow: (() -> Void)?
+  /// `conversationDisabled(_:)`.
+  private var isConversationDisabled = false
   @State private var stronger = false
 
   public func windowWelcome<Content: View>(@ViewBuilder content: () -> Content) -> Self {
@@ -52,6 +54,15 @@ public struct AssistantPanel: View {
   public func separateWindow(_ action: @escaping () -> Void) -> Self {
     var copy = self
     copy.separateWindow = action
+    return copy
+  }
+
+  /// Shuts the conversation, its composer and New Conversation while the app waits for something
+  /// else to be settled first. The app's own buttons in the header, and the way to a separate
+  /// window, stay: `.disabled` on the whole panel would take those too.
+  public func conversationDisabled(_ isDisabled: Bool) -> Self {
+    var copy = self
+    copy.isConversationDisabled = isDisabled
     return copy
   }
 
@@ -164,6 +175,7 @@ public struct AssistantPanel: View {
           }
           .padding(12)
         }
+        .disabled(isConversationDisabled)
     }
     .onChange(of: session.items.isEmpty) { _, empty in if empty { stronger = false } }
     // Only an app with a trial asks StoreKit here: what the line says needs no relay call.
@@ -302,7 +314,7 @@ public struct AssistantPanel: View {
       Label(localized("New Conversation"), systemImage: "square.and.pencil")
     }
     .labelStyle(.iconOnly)
-    .disabled(session.items.isEmpty)
+    .disabled(session.items.isEmpty || isConversationDisabled)
     .help(localized("New Conversation"))
   }
 

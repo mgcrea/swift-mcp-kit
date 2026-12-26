@@ -72,18 +72,34 @@ public enum AssistantSideColumnPane: Hashable, Sendable {
   /// (`MCPToolbarButton.besideAssistant()` in `MCPKitUI`).
   public struct AssistantToolbarToggle: View {
     @Binding private var isOn: Bool
+    private let toolbarShowsTitles: Bool
 
-    /// - Parameter isOn: `AssistantSideColumnPane.assistant.isShown(column:pane:)`.
-    public init(isOn: Binding<Bool>) { _isOn = isOn }
+    /// - Parameters:
+    ///   - isOn: `AssistantSideColumnPane.assistant.isShown(column:pane:)`.
+    ///   - toolbarShowsTitles: For a window whose toolbar writes each item's title under its
+    ///     glyph (`windowToolbarLabelStyle(fixed: .titleAndIcon)`), which leaves the button
+    ///     without the word of its own.
+    public init(isOn: Binding<Bool>, toolbarShowsTitles: Bool = false) {
+      _isOn = isOn
+      self.toolbarShowsTitles = toolbarShowsTitles
+    }
 
     public var body: some View {
       Toggle(isOn: $isOn) {
-        // In words, since a glyph alone told nobody an assistant was there. A row rather than a
-        // `Label`: a Mac toolbar draws one half of a label, whatever style it is given
-        // (Calque, macOS 27, 2026-12-19).
-        HStack(spacing: 5) {
-          glyph
-          Text(localized("Assistant"))
+        if toolbarShowsTitles {
+          Label {
+            Text(localized("Assistant"))
+          } icon: {
+            glyph
+          }
+        } else {
+          // In words, since a glyph alone told nobody an assistant was there. A row rather than a
+          // `Label`: a Mac toolbar draws one half of a label, whatever style it is given
+          // (Calque, macOS 27, 2026-12-19).
+          HStack(spacing: 5) {
+            glyph
+            Text(localized("Assistant"))
+          }
         }
       }
       .toggleStyle(.button)
