@@ -789,8 +789,9 @@ public final class AssistantSession {
     properties: [
       "question": ["type": "string"],
       "options": [
-        "type": "array", "minItems": 2, "maxItems": .int(AssistantQuestion.mostOptions),
-        "description": "The answers offered. Leave out for an open question.",
+        "type": "array", "minItems": 1, "maxItems": .int(AssistantQuestion.mostOptions),
+        "description":
+          "The answers offered: two or more, or a single one with multiple. Leave out for an open question.",
         "items": [
           "type": "object",
           "properties": [

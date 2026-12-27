@@ -110,10 +110,24 @@ struct AssistantQuestionOptionsTests {
   @Test(
     arguments: [
       [:], ["options": "A, B"], ["options": ["A", "B"]], ["options": []],
-      ["options": [["label": "A"]]], ["options": [["label": "A"], ["label": "A"]]],
+      ["multiple": true, "options": [["label": ""]]],
     ] as [JSONValue])
-  func areNoneBelowTwoGoodOnes(_ input: JSONValue) {
+  func areNoneWithoutAGoodOne(_ input: JSONValue) {
     #expect(AssistantQuestion.offer(from: input) == .none)
+  }
+
+  /// Dropped, the question would ask about something the person cannot see.
+  @Test func oneAloneIsABoxToTickOrIsWrittenOut() {
+    let one: JSONValue = [["label": "A", "detail": "d", "selected": true]]
+    #expect(
+      AssistantQuestion.offer(from: ["multiple": true, "options": one])
+        == .buttons(
+          AssistantQuestion(
+            options: [.init(label: "A", detail: "d", isSelected: true)], allowsSeveral: true)))
+    #expect(AssistantQuestion.offer(from: ["options": one]) == .text("- A: d"))
+    #expect(
+      AssistantQuestion.offer(from: ["options": [["label": "A"], ["label": "A"]]])
+        == .text("- A"))
   }
 
   @Test func areWrittenOutBeyondTwelve() {
@@ -140,7 +154,7 @@ struct AssistantQuestionOptionsTests {
     #expect(schema?["properties"]?["question"]?["type"] == "string")
     #expect(schema?["properties"]?["multiple"]?["type"] == "boolean")
     let options = schema?["properties"]?["options"]
-    #expect(options?["minItems"] == 2)
+    #expect(options?["minItems"] == 1)
     #expect(options?["maxItems"] == 12)
     #expect(options?["items"]?["required"] == ["label"])
     #expect(

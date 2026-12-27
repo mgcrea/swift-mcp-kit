@@ -57,7 +57,7 @@ extension AssistantQuestion {
 
   /// What the options of a call to `ask_skill_question` come to.
   enum Offer: Equatable {
-    /// Fewer than two that can be drawn: the question is asked on its own.
+    /// None that can be drawn: the question is asked on its own.
     case none
     case buttons(AssistantQuestion)
     /// Options that buttons cannot carry, for the question's own text: none may be left out
@@ -83,7 +83,10 @@ extension AssistantQuestion {
           label: label, detail: detail,
           isSelected: allowsSeveral && value["selected"]?.boolValue == true))
     }
-    guard options.count > 1 else { return .none }
+    guard !options.isEmpty else { return .none }
+    // One to tick is a choice, taken or left. One to choose is none: it is read in the text, as
+    // dropping it would hide what the question is about.
+    guard options.count > 1 || allowsSeveral else { return .text(list(options)) }
     // Two people of one name, told apart by their dates: a button's label is all the answer
     // says, so it could not say which. Read in the text, they can be answered in words.
     guard !hasNamesakes, options.count <= mostOptions else { return .text(list(options)) }
