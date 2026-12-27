@@ -179,12 +179,13 @@
       }
     }
 
-    /// A size measured is kept for its width until the text changes, and the container is left
-    /// at the width last asked for, as measuring leaves it.
+    /// A size measured is kept for its width until the text changes, and the container it is
+    /// drawn in is left at the frame's width whatever is measured.
     @Test func aMeasuredSizeIsKeptUntilTheTextChanges() throws {
       let view = MarkdownNSTextView(usingTextLayoutManager: false)
       let coordinator = MarkdownProseText.Coordinator()
       MarkdownLinkText.configureTextView(view, delegate: coordinator)
+      view.setFrameSize(NSSize(width: 250, height: 100))
       let storage = try #require(view.textStorage)
       storage.setAttributedString(
         MarkdownProseText.attributedString(for: MarkdownBlock.parse("A short line.")))
@@ -196,7 +197,7 @@
       #expect(size(300) == short)
       _ = size(80)
       #expect(size(300) == short)
-      #expect(view.textContainer?.size.width == 300)
+      #expect(view.textContainer?.size.width == 250)
 
       storage.setAttributedString(
         MarkdownProseText.attributedString(
@@ -210,13 +211,13 @@
             proposal: ProposedViewSize(width: 300, height: nil), in: view, fillProposedWidth: false)
       )
 
-      // Its ideal size and its size at zero are measured beside the view's own layout, which
-      // stays at the width it was last given, and agree with measuring them in it.
+      // Its ideal size and its size at zero agree with a layout from scratch, and so does a
+      // width past the ideal one, which is not laid out at all.
       let ideal = coordinator.size(
         proposal: ProposedViewSize(width: nil, height: nil), in: view, fillProposedWidth: false)
       let zero = coordinator.size(
         proposal: ProposedViewSize(width: 0, height: nil), in: view, fillProposedWidth: false)
-      #expect(view.textContainer?.size.width == 300)
+      #expect(view.textContainer?.size.width == 250)
       #expect(
         ideal
           == MarkdownLinkText.measureSize(
@@ -226,12 +227,140 @@
         zero
           == MarkdownLinkText.measureSize(
             proposal: ProposedViewSize(width: 0, height: nil), in: view, fillProposedWidth: false))
+      let wide = try #require(ideal).width + 10
+      #expect(
+        size(wide)
+          == MarkdownLinkText.measureSize(
+            proposal: ProposedViewSize(width: wide, height: nil), in: view, fillProposedWidth: false
+          ))
       // And they follow the text as it grows.
       storage.append(NSAttributedString(string: "\nOne more line."))
       coordinator.textChanged()
       let grown = coordinator.size(
         proposal: ProposedViewSize(width: nil, height: nil), in: view, fillProposedWidth: false)
       #expect(grown.map(\.height) ?? 0 > ideal.map(\.height) ?? 0)
+    }
+
+    @Observable final class Streamed {
+      var text = ""
+      var rows = 0
+    }
+
+    /// As the assistant's transcript holds a reply: beside its mark, in a lazy stack.
+    struct Transcript: View {
+      let reply: Streamed
+
+      var body: some View {
+        ScrollView {
+          LazyVStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 8) {
+              Color.clear.frame(width: 16, height: 16)
+              MarkdownView(reply.text)
+            }
+            ForEach(0..<reply.rows, id: \.self) { Text(verbatim: "Row \($0)") }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+        }
+      }
+    }
+
+    /// The text was once drawn at a width SwiftUI had only asked about, over the rows under it.
+    @Test(arguments: [380.0, 450])
+    func aReplyIsDrawnAtTheWidthOfItsFrame(width: CGFloat) async throws {
+      let text = """
+        I can do it, but I first need to know where and how.
+
+        The open plan has a single level with five rooms, all still without a name: 17.95 m², \
+        9.25 m², 4.25 m², 8.44 m² and 5.66 m². I cannot tell which one is a bedroom.
+
+        1. **Which room would become the new bedroom**, or should one be made by splitting an \
+        existing room with a partition? Then tell me which room, and the width you want.
+        2. **Should it be a separate proposal**, beside the existing house, which stays as it is?
+
+        Tell me what you want, and I will show you the changes before making them.
+        """
+      let reply = Streamed()
+      let window = NSWindow(
+        contentRect: NSRect(x: 40, y: 40, width: width, height: 700),
+        styleMask: [.borderless], backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      window.contentView = NSHostingView(rootView: Transcript(reply: reply))
+      window.alphaValue = 0
+      window.ignoresMouseEvents = true
+      window.orderBack(nil)
+      defer { window.close() }
+
+      func check(_ moment: Comment) async throws {
+        try await Task.sleep(for: .milliseconds(50))
+        let view = try #require(Self.proseView(in: window.contentView!))
+        try #require(view.string.hasSuffix("before making them."), moment)
+        let container = try #require(view.textContainer)
+        let layout = try #require(view.layoutManager)
+        layout.ensureLayout(for: container)
+        #expect(container.size.width == view.frame.width, moment)
+        #expect(ceil(layout.usedRect(for: container).height) == view.frame.height, moment)
+      }
+
+      for end in stride(from: 25, to: text.count + 25, by: 25) {
+        reply.text = String(text.prefix(end))
+        try await Task.sleep(for: .milliseconds(4))
+      }
+      try await check("streamed")
+      reply.rows = 3
+      try await check("rows under it")
+      for change in [-40.0, 60, -15] {
+        var frame = window.frame
+        frame.size.width += change
+        window.setFrame(frame, display: true)
+        try await check("resized by \(change)")
+      }
+    }
+
+    /// AppKit rounds a frame to the screen's pixels: text measured at the width before rounding
+    /// could take a line more than its frame has.
+    @Test func aFractionalWidthLeavesNoLineOut() throws {
+      let text = """
+        The open plan has a single level with five rooms, all still without a name, and I cannot \
+        tell which one of them is a bedroom, nor which one would become the new one.
+
+        - **Should it be a separate proposal**, beside the existing house, which stays as it is?
+
+        ---
+
+        Tell me what you want, and I will show you the changes before making them.
+        """
+      let window = NSWindow(
+        contentRect: NSRect(x: 40, y: 40, width: 500, height: 900),
+        styleMask: [.borderless], backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      defer { window.close() }
+      var wrong: [String] = []
+      for text in [text, text.replacingOccurrences(of: "---\n\n", with: "")] {
+        for start in [7.0, 7.3, 7.5] {
+          for step in 0..<150 {
+            let width = 150 + Double(step) * 1.237
+            let host = NSHostingView(
+              rootView: MarkdownView(text).frame(width: width, alignment: .leading)
+                .padding(.leading, start)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading))
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            let view = try #require(Self.proseView(in: host))
+            let container = try #require(view.textContainer)
+            let layout = try #require(view.layoutManager)
+            layout.ensureLayout(for: container)
+            let used = ceil(layout.usedRect(for: container).height)
+            if used != view.frame.height {
+              wrong.append("\(width) at \(start): \(used) in \(view.frame.height)")
+            }
+          }
+        }
+      }
+      #expect(wrong.isEmpty)
+    }
+
+    private static func proseView(in view: NSView) -> MarkdownNSTextView? {
+      (view as? MarkdownNSTextView) ?? view.subviews.lazy.compactMap(proseView).first
     }
 
     @Test func completingAStreamedLinkKeepsItsSelectedText() throws {
