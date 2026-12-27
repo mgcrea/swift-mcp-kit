@@ -8,7 +8,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Prochain message uniquement. Consomme plus de crédit."
+            "value": "Prochain message uniquement. Consomme plus de quota."
           }
         },
         "de": {
@@ -31,32 +31,62 @@
         }
       }
     },
-    "%@ of this month's allowance left": {
+    "%@ left": {
       "extractionState": "manual",
       "generatesSymbol": false,
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ des Kontingents dieses Monats übrig"
+            "value": "%@ übrig"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Queda el %@ de la asignación de este mes"
+            "value": "%@ restante"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il reste %@ de l’allocation de ce mois"
+            "value": "%@ restants"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Resta il %@ del credito di questo mese"
+            "value": "%@ rimanente"
+          }
+        }
+      }
+    },
+    "AI allowance: %@ used, %@ left.": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KI-Kontingent: %@ verbraucht, %@ übrig."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Asignación de IA: %@ usado, %@ restante."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quota d’IA : %@ utilisés, %@ restants."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Credito IA: %@ usato, %@ rimanente."
           }
         }
       }
@@ -80,7 +110,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Allocation restante"
+            "value": "Quota restant"
           }
         },
         "it": {
@@ -511,6 +541,36 @@
         }
       }
     },
+    "Show plans.": {
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abos anzeigen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar los planes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher les formules."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra i piani."
+          }
+        }
+      }
+    },
     "Stop": {
       "extractionState": "manual",
       "generatesSymbol": false,
@@ -800,7 +860,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "L’allocation de ce mois est épuisée. Elle se renouvelle avec votre abonnement."
+            "value": "Le quota de ce mois est épuisé. Il se renouvelle avec votre abonnement."
           }
         },
         "it": {
@@ -890,7 +950,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La part de « Réfléchir davantage » dans l’allocation de ce mois est épuisée : cette réponse utilise le modèle standard."
+            "value": "La part de « Réfléchir davantage » dans le quota de ce mois est épuisée : cette réponse utilise le modèle standard."
           }
         },
         "it": {
@@ -920,7 +980,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La part de « Réfléchir davantage » dans l’allocation de ce mois est épuisée. Les réponses standard restent disponibles."
+            "value": "La part de « Réfléchir davantage » dans le quota de ce mois est épuisée. Les réponses standard restent disponibles."
           }
         },
         "it": {
@@ -1040,7 +1100,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La part de « Réfléchir davantage » dans l’allocation de ce mois est épuisée : cette tâche ne peut pas passer à un modèle plus puissant."
+            "value": "La part de « Réfléchir davantage » dans le quota de ce mois est épuisée : cette tâche ne peut pas passer à un modèle plus puissant."
           }
         },
         "it": {

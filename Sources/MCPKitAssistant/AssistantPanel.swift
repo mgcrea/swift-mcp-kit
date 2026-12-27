@@ -34,6 +34,14 @@ public struct AssistantPanel: View {
   private var separateWindow: (() -> Void)?
   /// `conversationDisabled(_:)`.
   private var isConversationDisabled = false
+  /// The balance the app keeps itself (`allowance(_:showPlans:)`); nil shows the session's.
+  private var appAllowance: AppAllowance?
+
+  private struct AppAllowance {
+    let balance: AssistantAllowance?
+    let showPlans: (() -> Void)?
+  }
+
   @State private var stronger = false
 
   public func windowWelcome<Content: View>(@ViewBuilder content: () -> Content) -> Self {
@@ -75,6 +83,15 @@ public struct AssistantPanel: View {
   public func conversationDisabled(_ isDisabled: Bool) -> Self {
     var copy = self
     copy.isConversationDisabled = isDisabled
+    return copy
+  }
+
+  /// The allowance as the app knows it, in place of the session's own, which has none before its
+  /// first answer and misses what the app spends outside the conversation. Nil shows nothing.
+  /// With `showPlans`, the bar and its figure are a button to the app's plans.
+  public func allowance(_ balance: AssistantAllowance?, showPlans: (() -> Void)? = nil) -> Self {
+    var copy = self
+    copy.appAllowance = AppAllowance(balance: balance, showPlans: showPlans)
     return copy
   }
 
@@ -141,8 +158,10 @@ public struct AssistantPanel: View {
             // Beside New Conversation rather than in `.status`: the Mac sets `.status` in the
             // middle, next to the title, and the two shared one glass capsule.
             // Only once the relay said how much is left: an empty item still takes a slot.
-            if let usage = session.usage, usage.allowance > 0 {
-              BareItem { allowance }
+            if let balance {
+              BareItem {
+                AllowanceGauge(allowance: balance, showPlans: appAllowance?.showPlans)
+              }
             }
             ToolbarItem(placement: .primaryAction) { newConversation }
           }
@@ -281,14 +300,12 @@ public struct AssistantPanel: View {
 
   private var header: some View {
     HStack(spacing: 8) {
-      Label {
-        (title ?? Text(localized("Assistant"))).lineLimit(1).truncationMode(.middle)
-      } icon: {
-        AgentsGlyph()
+      // The figure is spelled out only where the whole title still fits beside it. The buttons stay
+      // out of the choice: made again with it, one would drop the popover it holds open.
+      ViewThatFits(in: .horizontal) {
+        heading(spelledOut: true)
+        heading(spelledOut: false)
       }
-      .font(.headline)
-      Spacer(minLength: 0)
-      allowance
       Group {
         mcpServer
         more
@@ -329,20 +346,34 @@ public struct AssistantPanel: View {
     }
   }
 
-  @ViewBuilder private var allowance: some View {
-    if let usage = session.usage, usage.allowance > 0 {
-      let left = max(0, usage.allowance - usage.used)
-      let percent = Self.percent(left, of: usage.allowance)
-      // Labelled, though the label is hidden, for the toolbar's overflow menu in a narrow window.
-      Gauge(value: Double(left), in: 0...Double(usage.allowance)) {
-        Text(localized("Allowance left"))
+  private func heading(spelledOut: Bool) -> some View {
+    HStack(spacing: 0) {
+      Label {
+        (title ?? Text(localized("Assistant"))).lineLimit(1).truncationMode(.middle)
+      } icon: {
+        AgentsGlyph()
       }
-      .gaugeStyle(.accessoryLinearCapacity)
-      .labelsHidden()
-      .frame(width: 60)
-      .help(localized("\(percent) of this month's allowance left"))
-      .accessibilityLabel(localized("Allowance left"))
+      .font(.headline)
+      Spacer(minLength: 8)
+      if let balance {
+        AllowanceGauge(
+          allowance: balance, isSpelledOut: spelledOut, showPlans: appAllowance?.showPlans)
+      }
     }
+  }
+
+  /// What the header shows, once somebody said how much there is. Not beside the error card that
+  /// says there is nothing to spend it with: the last balance outlives its subscription or trial.
+  var balance: AssistantAllowance? {
+    if let code = session.error?.code, code == .noSubscription || code == .trialEnded { return nil }
+    let balance =
+      if let appAllowance {
+        appAllowance.balance
+      } else {
+        session.usage.map { AssistantAllowance(used: $0.used, allowance: $0.allowance) }
+      }
+    guard let balance, balance.allowance > 0 else { return nil }
+    return balance
   }
 
   private var newConversation: some View {
@@ -354,10 +385,6 @@ public struct AssistantPanel: View {
     .labelStyle(.iconOnly)
     .disabled(session.items.isEmpty || isConversationDisabled)
     .help(localized("New Conversation"))
-  }
-
-  static func percent(_ part: Int, of whole: Int) -> String {
-    (Double(part) / Double(max(whole, 1))).formatted(.percent.precision(.fractionLength(0)))
   }
 
   // MARK: - Transcript
