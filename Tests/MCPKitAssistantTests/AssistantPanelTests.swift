@@ -129,6 +129,74 @@
       #expect(abs(stage.scroll.contentView.bounds.minY - top) < 2)
     }
 
+    @Test("An option clicked is asked as a typed question is, and its buttons go")
+    func answersAQuestion() async throws {
+      struct Asking: RelayTransport {
+        func skills() async throws -> AssistantSkillCatalog {
+          AssistantSkillCatalog(
+            setHash: "h",
+            skills: [AssistantSkill(name: "ask", title: "Ask", description: "Asks.", body: "")],
+            image: AssistantSkillCatalog.empty.image)
+        }
+
+        func turn(_ request: RelayTurnRequest) -> AsyncThrowingStream<RelayEvent, any Error> {
+          let call: JSONValue = [
+            "type": "tool_use", "id": "1", "name": "ask_skill_question",
+            "input": ["question": "Who?", "options": [["label": "Jean"], ["label": "Paul"]]],
+          ]
+          return AsyncThrowingStream {
+            // Asked once: the answer gets a reply that is no question.
+            if request.messages.count == 1 {
+              $0.yield(.message(content: [call], stopReason: "tool_use"))
+            } else {
+              $0.yield(
+                .message(content: [["type": "text", "text": "Done"]], stopReason: "end_turn"))
+            }
+            $0.finish()
+          }
+        }
+      }
+      let consent = "MCPKitAssistant.consented.panel-answers"
+      UserDefaults.standard.set(true, forKey: consent)
+      defer { UserDefaults.standard.removeObject(forKey: consent) }
+      let session = AssistantSession(
+        configuration: AssistantConfiguration(
+          app: "panel-answers", appName: "Test", instructions: ""),
+        transport: Asking(), tools: ToolTable())
+      session.send("Who is Marie's father?")
+      while session.isWorking { try await Task.sleep(for: .milliseconds(2)) }
+      var asked = 0
+      let window = NSWindow(
+        contentRect: NSRect(x: 40, y: 40, width: 320, height: 500),
+        styleMask: [.borderless], backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      defer { window.close() }
+      window.contentView = NSHostingView(
+        rootView: AssistantPanel(session: session).onAsk { asked += 1 })
+      window.alphaValue = 0
+      window.ignoresMouseEvents = true
+      window.orderBack(nil)
+      try await Task.sleep(for: .milliseconds(300))
+
+      // Up the panel from above the composer, so that the first thing met is the button, not
+      // the question, whose text view would wait for the mouse in a loop of its own.
+      for y in stride(from: CGFloat(150), to: 440, by: 8) where asked == 0 {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+          window.sendEvent(
+            NSEvent.mouseEvent(
+              with: type, location: NSPoint(x: 52, y: y), modifierFlags: [], timestamp: 0,
+              windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+              pressure: 1)!)
+        }
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      #expect(asked == 1)
+      while session.isWorking { try await Task.sleep(for: .milliseconds(2)) }
+      #expect(session.items.contains { $0.kind == .question("Jean") })
+      #expect(session.items.last?.kind == .reply("Done"))
+      #expect(session.openQuestion == nil)
+    }
+
     /// Prints what a streamed reply costs the main thread. Run by hand, in Release:
     /// `PANEL_BENCH=1 swift test -c release -Xswiftc -enable-testing --filter AssistantPanelTests`.
     /// On an M5 Max, 2026-12-26: 65–75% of a core in 1.25.2, whose glyph pulsed and whose

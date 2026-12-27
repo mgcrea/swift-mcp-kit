@@ -146,6 +146,13 @@ public final class AssistantSession {
   /// The task the conversation works toward, once the app started one with
   /// `send(_:task:)`, until `clear()`.
   public private(set) var task: AssistantTaskStatus?
+  /// The answers offered to the question the assistant is waiting on, when it offered any: nil
+  /// as soon as anything is sent, or the conversation is cleared. The question is the last
+  /// reply's text, and can be answered in the person's own words all the same.
+  public private(set) var openQuestion: AssistantQuestion?
+  /// The labels ticked so far, in a question that takes several. The conversation's rather than
+  /// the panel's for the reason `draft` is: a column taken away and put back keeps them.
+  var ticked: Set<String> = []
   /// Called when the model gave a task's final answer (phase `.answered`): the app checks
   /// the result on a copy of the document, then calls `retryTask(feedback:)` or
   /// `reportTaskOutcome(_:)`. Called whatever the task's tracking, since an untracked or
@@ -218,6 +225,8 @@ public final class AssistantSession {
   @ObservationIgnored private var catalog: AssistantSkillCatalog?
   // Only a pause for input carries a skill across sends. Recheck eligibility on resume.
   @ObservationIgnored private var pendingSkill: String?
+  /// The reply that asks `openQuestion`.
+  @ObservationIgnored private var openQuestionItem: AssistantItem.ID?
   @ObservationIgnored private var activeSkill: String?
   /// What a loaded skill set for the rest of the question.
   @ObservationIgnored private var questionEffort: RelayEffort?
@@ -286,6 +295,15 @@ public final class AssistantSession {
     onQuestion?()
     items.append(AssistantItem(.question(question)))
     begin([.object(["type": "text", "text": .string(question)])], stronger: stronger)
+  }
+
+  /// Answers the open question with the labels of the options chosen, as the person's ordinary
+  /// message: the label itself, several as a list, or "None of these" when nothing is ticked
+  /// where several could be. Does nothing with no question open, while the assistant works, or
+  /// with labels that do not answer the question.
+  public func answer(_ labels: [String]) {
+    guard let message = openQuestion?.answer(labels) else { return }
+    send(message)
   }
 
   /// Asks a question that works toward `task`: its turns carry the task to the relay, which
@@ -377,6 +395,7 @@ public final class AssistantSession {
   private func begin(_ content: [JSONValue], stronger: Bool = false) {
     strongerTurn = stronger
     error = nil
+    closeQuestion()
     appendUserContent(content)
     if var status = task {
       status.phase = .running
@@ -392,6 +411,30 @@ public final class AssistantSession {
       self.runTask = nil
       self.finishTask()
     }
+  }
+
+  /// Waits for an answer among `question`'s options, asked by the reply `item`.
+  private func open(_ question: AssistantQuestion, askedBy item: AssistantItem.ID) {
+    openQuestion = question
+    openQuestionItem = item
+    ticked = Set(question.options.filter(\.isSelected).map(\.label))
+  }
+
+  /// Puts the buttons away, and writes what they offered under the question, so that the answer
+  /// can still be read against it.
+  private func closeQuestion() {
+    if let openQuestion, let index = items.firstIndex(where: { $0.id == openQuestionItem }),
+      case .reply(let text) = items[index].kind
+    {
+      items[index].kind = .reply(text + "\n\n" + openQuestion.list)
+    }
+    forgetQuestion()
+  }
+
+  private func forgetQuestion() {
+    openQuestion = nil
+    openQuestionItem = nil
+    ticked = []
   }
 
   /// The task's phase once a run ended, and the app told of an answer.
@@ -488,6 +531,7 @@ public final class AssistantSession {
     items = []
     messages = []
     error = nil
+    forgetQuestion()
     pendingSkill = nil
     activeSkill = nil
     catalog = nil
@@ -640,20 +684,34 @@ public final class AssistantSession {
       }
       // A pause is a single question, not a document operation. Store it as ordinary
       // assistant text so the next user response cannot leave an unanswered tool call.
-      if finished.stopReason == "tool_use", let activeSkill,
+      // With no skill loaded, the pause resumes none. With none offered, neither is the tool.
+      if finished.stopReason == "tool_use", !skills.isEmpty,
         finished.content.filter({ $0["type"] == "tool_use" }).count == 1,
         let ask = finished.content.first(where: {
-          $0["type"] == "tool_use" && $0["name"] == "ask_skill_question"
+          $0["type"] == "tool_use" && $0["name"]?.stringValue == Self.askSkillName
         }),
         let prompt = ask["input"]?["question"]?.stringValue?.trimmingCharacters(
           in: .whitespacesAndNewlines),
         !prompt.isEmpty
       {
-        let question = [Self.text(of: finished.content), prompt].filter { !$0.isEmpty }.joined(
+        // What the person reads and what the model does part only over the buttons, which say
+        // to the one what the other needs in words.
+        var shown = [Self.text(of: finished.content), prompt].filter { !$0.isEmpty }.joined(
           separator: "\n\n")
-        items[replyIndex].kind = .reply(question)
+        var stored = shown
+        switch AssistantQuestion.offer(from: ask["input"] ?? [:]) {
+        case .none:
+          break
+        case .text(let list):
+          shown += "\n\n" + list
+          stored = shown
+        case .buttons(let question):
+          stored += "\n\n" + question.record
+          open(question, askedBy: items[replyIndex].id)
+        }
+        items[replyIndex].kind = .reply(shown)
         messages.append([
-          "role": "assistant", "content": [["type": "text", "text": .string(question)]],
+          "role": "assistant", "content": [["type": "text", "text": .string(stored)]],
         ])
         pendingSkill = activeSkill
         runPaused = true
@@ -720,11 +778,45 @@ public final class AssistantSession {
 
   // MARK: - Skills
 
+  /// Named for its first use. The skills published name it, so it keeps the name now that it
+  /// asks outside of them too.
+  nonisolated static let askSkillName = "ask_skill_question"
+
   static let askSkillTool = MCPTool(
-    name: "ask_skill_question",
+    name: askSkillName,
     description:
-      "When a loaded skill needs clarification or confirmation, call this alone with the full question and proposal in the person's language. This pauses until the person answers and resumes that skill. Never use for a final report.",
-    properties: ["question": ["type": "string"]], required: ["question"], annotations: .readOnly)
+      "Asks the person for a clarification, a choice or a confirmation, with a skill loaded or not. Call it alone, with the full question and proposal in the person's language. This pauses until the person answers, and resumes the loaded skill if there is one. When the answers can be named, give them as options, which the person sees as buttons: a yes or no, one of a few, or several to tick (multiple). Do not repeat the options in the question. The person can always type another answer instead, so never add an option such as Other. Never use for a final report.",
+    properties: [
+      "question": ["type": "string"],
+      "options": [
+        "type": "array", "minItems": 2, "maxItems": .int(AssistantQuestion.mostOptions),
+        "description": "The answers offered. Leave out for an open question.",
+        "items": [
+          "type": "object",
+          "properties": [
+            "label": [
+              "type": "string",
+              "description":
+                "The answer in a few words, in the person's language, different from every other label. Plain text, no Markdown or link.",
+            ],
+            "detail": [
+              "type": "string",
+              "description":
+                "What helps to choose, shown smaller under the label: dates, a place, a consequence. Plain text.",
+            ],
+            "selected": [
+              "type": "boolean",
+              "description": "Ticked to begin with. Only with multiple.",
+            ],
+          ],
+          "required": ["label"],
+        ],
+      ],
+      "multiple": [
+        "type": "boolean",
+        "description": "Whether the person may tick several options, or none. False by default.",
+      ],
+    ], required: ["question"], annotations: .readOnly)
 
   static let loadSkillName = "load_skill"
 

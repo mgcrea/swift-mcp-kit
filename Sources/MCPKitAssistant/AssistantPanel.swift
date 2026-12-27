@@ -424,9 +424,15 @@ public struct AssistantPanel: View {
         conversation.onChange(of: session.items.last) { _, last in
           if let last { proxy.scrollTo(last.id, anchor: .bottom) }
         }
+        .onChange(of: session.openQuestion) { _, question in
+          if question != nil { proxy.scrollTo(Self.choices, anchor: .bottom) }
+        }
       }
     }
   }
+
+  /// The open question's options in the transcript, which are no item of it.
+  private static let choices = "choices"
 
   private var conversation: some View {
     ScrollView {
@@ -439,6 +445,17 @@ public struct AssistantPanel: View {
         ForEach(session.items) { item in
           ItemView(item: item, isLast: item.id == session.items.last?.id && session.isWorking)
             .id(item.id)
+        }
+        if let question = session.openQuestion {
+          QuestionChoices(
+            question: question, ticked: $session.ticked,
+            answer: { labels in
+              // As a suggestion is asked: by way of the consent sheet, `onAsk` and Try Harder.
+              if let message = question.answer(labels) { ask(message) }
+            }
+          )
+          .disabled(session.isWorking)
+          .id(Self.choices)
         }
         if session.isWorking, case .tool = session.items.last?.kind {
           ProgressView().controlSize(.small).padding(.leading, 4)
@@ -454,7 +471,10 @@ public struct AssistantPanel: View {
   private var composer: some View {
     HStack(alignment: .bottom, spacing: 8) {
       TextField(
-        localized("Ask \(session.configuration.appName)"), text: $session.draft, axis: .vertical
+        session.openQuestion == nil
+          ? localized("Ask \(session.configuration.appName)")
+          : localized("Or type your own answer"),
+        text: $session.draft, axis: .vertical
       )
       .textFieldStyle(.plain)
       .lineLimit(1...6)
@@ -869,26 +889,6 @@ private struct Suggestions: View {
     }
   }
 }
-
-#if os(macOS)
-  /// A question on as many lines as it takes: the Mac's bordered button cuts its label to one,
-  /// and a window's column is narrower than the panel's window.
-  private struct SuggestionButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-      configuration.label
-        .foregroundStyle(isEnabled ? .primary : .tertiary)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(
-          configuration.isPressed ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.quaternary),
-          in: .rect(cornerRadius: 6)
-        )
-        .contentShape(.rect(cornerRadius: 6))
-    }
-  }
-#endif
 
 /// The assistant's mark, large, on a disc of the accent: what an empty conversation opens on,
 /// and what an app puts on a page of its own about the assistant (an offer, a first run) so
