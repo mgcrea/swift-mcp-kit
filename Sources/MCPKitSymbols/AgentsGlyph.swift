@@ -6,8 +6,8 @@ import SwiftUI
   import AppKit
 #endif
 
-/// The kit's own symbol for an app's assistant: the MCP server's triangle of nodes, its upper edge carrying
-/// a sparkle (`agents.sparkle`, drawn by `design/glyphs/gen.py`).
+/// The kit's own symbol for an app's assistant: the MCP server's triangle of nodes stood on its
+/// base, a sparkle for its apex (`agents.sparkle`, drawn by `design/glyphs/gen.py`).
 ///
 /// A module of its own, with nothing but SwiftUI under it, so that the toolbar's button
 /// (`MCPKitUI`), the assistant's panel (`MCPKitAssistant`) and an app's own menu or window

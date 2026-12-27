@@ -34,15 +34,24 @@ def svg(outline, touch=""):
     )
 
 
+def dots(a, b, start, end, n):
+    """n even dots from a to b, the outer two `start` from a and `end` from b."""
+    length = ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5
+    out = ""
+    for i in range(n):
+        t = (start + (length - start - end) * i / (n - 1)) / length
+        out += (f'<circle cx="{a[0]+(b[0]-a[0])*t:.1f}" cy="{a[1]+(b[1]-a[1])*t:.1f}" '
+                'r="7" fill="currentColor" stroke="none"/>')
+    return out
+
+
 def agents_sparkle():
-    """Three open nodes and dotted edges with a sparkle on the upper edge."""
-    left, right, bottom = (-19, 0), (119, 0), (50, 112)
-    outline = "".join(f'<circle cx="{x}" cy="{y}" r="16"/>' for x, y in (left, right, bottom))
-    for (x, y), (u, v) in ((left, right), (left, bottom), (right, bottom)):
-        for t in ((0.25, 0.75) if y == v else (0.30, 0.50, 0.70)):
-            outline += (f'<circle cx="{x+(u-x)*t:.1f}" cy="{y+(v-y)*t:.1f}" '
-                        'r="7" fill="currentColor" stroke="none"/>')
-    return svg(outline, sparkle(50, 0, 23, 0.25))
+    """The MCP triangle stood on its base: two open nodes, dotted edges, a sparkle for the apex."""
+    left, right, top = (-19, 108), (119, 108), (50, 0)
+    outline = "".join(f'<circle cx="{x}" cy="{y}" r="16"/>' for x, y in (left, right))
+    outline += dots(left, top, 39, 58, 2) + dots(right, top, 39, 58, 2)
+    outline += dots(left, right, 39, 39, 3)
+    return svg(outline, sparkle(*top, 48, 0.18))
 
 
 GLYPHS = {"agents.sparkle": agents_sparkle()}
