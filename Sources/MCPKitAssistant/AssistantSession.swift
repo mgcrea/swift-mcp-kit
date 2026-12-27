@@ -156,6 +156,47 @@ public final class AssistantSession {
   /// panel's, so it survives a panel an app takes away and puts back (a column that switches
   /// between two things), and a second panel on the same conversation shows it too.
   public var draft = ""
+
+  /// A suggestion that waits in the composer for the person's consent.
+  struct Proposal: Identifiable {
+    let id = UUID()
+    let suggestion: String
+    /// What the person was writing in the composer, to put back after.
+    let displaced: String
+  }
+
+  /// The last suggestion that waited. The conversation's, like the draft it stands in: with one
+  /// in each panel, a consent sheet put away in one window wrote over what was typed in another.
+  @ObservationIgnored private var proposal: Proposal?
+
+  /// Writes a suggestion into the composer, and answers what `withdraw(_:)` takes it back by.
+  func propose(_ suggestion: String) -> Proposal.ID {
+    // Taken in place of one that still waits: what that one displaced is what the person wrote.
+    let isWaiting = proposal.map { $0.suggestion == draft } ?? false
+    let next = Proposal(
+      suggestion: suggestion, displaced: isWaiting ? proposal?.displaced ?? "" : draft)
+    proposal = next
+    draft = suggestion
+    return next.id
+  }
+
+  /// Puts back what a suggestion turned down had displaced. Nothing where another suggestion
+  /// took its place, or where the person wrote over it since; with nothing displaced, the
+  /// suggestion stays, for them to ask or to change.
+  func withdraw(_ id: Proposal.ID) {
+    guard let proposal, proposal.id == id, draft == proposal.suggestion,
+      !proposal.displaced.isEmpty
+    else { return }
+    draft = proposal.displaced
+    self.proposal = nil
+  }
+
+  /// Empties the composer, whose question is asked, or puts back what a suggestion displaced.
+  func takeDraft() {
+    draft = proposal?.displaced ?? ""
+    proposal = nil
+  }
+
   /// Called as each question is asked, before any turn or tool of it runs: where an app settles
   /// what the question is about (the document in front, say), so that the person moving to
   /// another window while it is answered does not change it.

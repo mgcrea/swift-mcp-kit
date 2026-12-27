@@ -15,7 +15,17 @@ struct AssistantSubscribeSheet: View {
   var body: some View {
     SubscriptionStoreView(productIDs: [subscription.productID])
       .storeButton(.visible, for: .restorePurchases)
-      .frame(minWidth: 420, minHeight: 480)
+      #if os(macOS)
+        .frame(minWidth: 420, minHeight: 480)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button(localized("Cancel"), action: dismiss)
+          }
+        }
+      #else
+        // The store view's own: a sheet with no navigation bar draws no toolbar.
+        .storeButton(.visible, for: .cancellation)
+      #endif
       .onInAppPurchaseCompletion { _, result in
         guard case .success(.success(let verification)) = result,
           case .verified = verification
@@ -23,11 +33,6 @@ struct AssistantSubscribeSheet: View {
         subscription.bought(verification)
         session.clearError()
         dismiss()
-      }
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button(localized("Cancel"), action: dismiss)
-        }
       }
   }
 }

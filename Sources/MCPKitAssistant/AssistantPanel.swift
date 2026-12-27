@@ -34,6 +34,8 @@ public struct AssistantPanel: View {
   private var separateWindow: (() -> Void)?
   /// `conversationDisabled(_:)`.
   private var isConversationDisabled = false
+  /// `onAsk(_:)`.
+  private var asking: (() -> Void)?
   /// The balance the app keeps itself (`allowance(_:showPlans:)`); nil shows the session's.
   private var appAllowance: AppAllowance?
 
@@ -95,7 +97,22 @@ public struct AssistantPanel: View {
     return copy
   }
 
-  @State private var pending: String?
+  /// Calls `action` as a question is asked from this panel, by whatever means (Return, the button,
+  /// a suggestion, the consent sheet), and before the session's `onQuestion`. For an app with a
+  /// panel in each of its windows, on one conversation: the session knows there is a question,
+  /// not which window it came from, and two of an iPad's can be in front at once.
+  public func onAsk(_ action: @escaping () -> Void) -> Self {
+    var copy = self
+    copy.asking = action
+    return copy
+  }
+
+  /// The consent sheet is up. The question it holds back is in the composer, and nowhere else:
+  /// putting the sheet away, or the panel, loses nothing, and what another panel sent meanwhile
+  /// is not sent again.
+  @State private var isAskingConsent = false
+  /// The suggestion taken from this panel that the sheet holds back, if it is one.
+  @State private var proposal: AssistantSession.Proposal.ID?
   @State private var isSubscribing = false
   /// Whether the assistant runs on its trial (`AssistantSubscription.showsTrial`), read
   /// when the panel appears and after each question: StoreKit and the relay's last
@@ -234,7 +251,11 @@ public struct AssistantPanel: View {
       onTrial = subscription.showsTrial
     }
     .sheet(
-      isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } })
+      isPresented: $isAskingConsent,
+      onDismiss: {
+        if let proposal { session.withdraw(proposal) }
+        proposal = nil
+      }
     ) {
       ConsentSheet(
         appName: session.configuration.appName,
@@ -242,14 +263,13 @@ public struct AssistantPanel: View {
         privacyPolicy: privacyPolicy,
         accept: {
           hasConsented = true
-          if let pending { send(pending) }
-          pending = nil
+          isAskingConsent = false
+          submit()
         },
-        decline: {
-          if let pending { session.draft = pending }
-          pending = nil
-        })
+        decline: { isAskingConsent = false })
     }
+    // Given in another panel.
+    .onChange(of: hasConsented) { _, consented in if consented { isAskingConsent = false } }
   }
 
   // MARK: - Header
@@ -489,9 +509,14 @@ public struct AssistantPanel: View {
 
   private func submit() {
     let question = session.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !question.isEmpty, !session.isWorking else { return }
-    session.draft = ""
-    ask(question)
+    // Shut too when the app closed the conversation under the consent sheet.
+    guard !question.isEmpty, !session.isWorking, !isConversationDisabled else { return }
+    guard hasConsented else {
+      isAskingConsent = true
+      return
+    }
+    session.takeDraft()
+    send(question)
   }
 
   private func start(_ starter: AssistantStarter) {
@@ -506,15 +531,22 @@ public struct AssistantPanel: View {
   }
 
   private func send(_ question: String) {
+    asking?()
     session.send(question, stronger: stronger && session.task?.isOpen != true)
     stronger = false
   }
 
-  private func ask(_ question: String) {
+  /// Asks a suggestion as it is.
+  private func ask(_ suggestion: String) {
+    // Not a second one tapped as the consent sheet comes up for the first.
+    guard !session.isWorking, !isAskingConsent,
+      !suggestion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else { return }
     if hasConsented {
-      send(question)
+      send(suggestion)
     } else {
-      pending = question
+      proposal = session.propose(suggestion)
+      isAskingConsent = true
     }
   }
 }
@@ -979,34 +1011,74 @@ private struct ConsentSheet: View {
   let privacyPolicy: URL?
   let accept: () -> Void
   let decline: () -> Void
+  #if !os(macOS)
+    @Environment(\.dynamicTypeSize) private var textSize
+  #endif
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Label {
-        Text(localized("Before your first question"))
-      } icon: {
-        AgentsGlyph()
+    #if os(macOS)
+      VStack(alignment: .leading, spacing: 12) {
+        explanation
+        HStack {
+          Spacer()
+          Button(localized("Not Now"), role: .cancel, action: decline)
+            .keyboardShortcut(.cancelAction)
+          Button(localized("Continue"), action: accept)
+            .keyboardShortcut(.defaultAction)
+        }
       }
-      .font(.headline)
-      Text(
-        localized(
-          "To answer, the assistant reads what is open in \(appName), and sends the parts it reads, with your questions, to a third-party AI provider through our server."
-        ))
-      Text(keeping)
-      if let privacyPolicy {
-        Link(localized("Privacy Policy"), destination: privacyPolicy)
-      }
-      HStack {
-        Spacer()
-        Button(localized("Not Now"), role: .cancel, action: decline)
-          .keyboardShortcut(.cancelAction)
-        Button(localized("Continue"), action: accept)
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(20)
+      .frame(width: 420)
+    #else
+      // The text scrolls and the buttons stay in sight: at the largest text sizes the first is
+      // taller than an iPhone.
+      VStack(spacing: 0) {
+        ScrollView {
+          VStack(alignment: .leading, spacing: 12) { explanation }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 24)
+            .padding([.horizontal, .bottom], 20)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        VStack(spacing: 4) {
+          Button(action: accept) {
+            Text(localized("Continue")).frame(maxWidth: .infinity)
+          }
+          .buttonStyle(.borderedProminent)
           .keyboardShortcut(.defaultAction)
+          Button(role: .cancel, action: decline) {
+            Text(localized("Not Now"))
+              .frame(maxWidth: .infinity, minHeight: 44)
+              .contentShape(.rect)
+          }
+          .buttonStyle(.borderless)
+          .keyboardShortcut(.cancelAction)
+        }
+        .controlSize(.large)
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 4)
       }
+      .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.medium, .large])
+    #endif
+  }
+
+  @ViewBuilder private var explanation: some View {
+    Label {
+      Text(localized("Before your first question"))
+    } icon: {
+      AgentsGlyph()
     }
-    .fixedSize(horizontal: false, vertical: true)
-    .padding(20)
-    .frame(width: 420)
+    .font(.headline)
+    Text(
+      localized(
+        "To answer, the assistant reads what is open in \(appName), and sends the parts it reads, with your questions, to a third-party AI provider through our server."
+      ))
+    Text(keeping)
+    if let privacyPolicy {
+      Link(localized("Privacy Policy"), destination: privacyPolicy)
+    }
   }
 
   private var keeping: String {

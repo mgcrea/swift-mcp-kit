@@ -137,6 +137,68 @@ struct AssistantSessionTests {
     #expect(heard == [0])
   }
 
+  private func suggesting() -> AssistantSession {
+    var configuration = configuration
+    configuration.suggestions = ["Who is Marie?", "Who is Paul?"]
+    return AssistantSession(
+      configuration: configuration, transport: ScriptedRelay([]), tools: table())
+  }
+
+  @Test("A suggestion waits for consent in the composer, and what was written there comes back")
+  func proposedSuggestion() {
+    let session = suggesting()
+    session.draft = "And her brother"
+    let refused = session.propose("Who is Marie?")
+    #expect(session.draft == "Who is Marie?")
+    session.withdraw(refused)
+    #expect(session.draft == "And her brother")
+
+    _ = session.propose("Who is Marie?")
+    session.takeDraft()
+    #expect(session.draft == "And her brother")
+    session.takeDraft()
+    #expect(session.draft.isEmpty)
+  }
+
+  @Test("With nothing written, a suggestion turned down stays, and the next one replaces it")
+  func suggestionTurnedDown() {
+    let session = suggesting()
+    session.withdraw(session.propose("Who is Marie?"))
+    #expect(session.draft == "Who is Marie?")
+    session.withdraw(session.propose("Who is Paul?"))
+    #expect(session.draft == "Who is Paul?")
+    session.takeDraft()
+    #expect(session.draft.isEmpty)
+  }
+
+  @Test("A suggestion the person typed themselves is their writing")
+  func typedSuggestion() {
+    let session = suggesting()
+    session.draft = "Who is Marie?"
+    session.withdraw(session.propose("Who is Paul?"))
+    #expect(session.draft == "Who is Marie?")
+  }
+
+  @Test("A suggestion turned down in one panel leaves what another panel wrote or took since")
+  func suggestionsOfTwoPanels() {
+    let session = suggesting()
+    session.draft = "And her brother"
+    let first = session.propose("Who is Marie?")
+    let second = session.propose("Who is Paul?")
+    session.withdraw(first)
+    #expect(session.draft == "Who is Paul?")
+    session.withdraw(second)
+    #expect(session.draft == "And her brother")
+
+    let third = session.propose("Who is Marie?")
+    session.draft = "Who is Marie's aunt?"
+    session.withdraw(third)
+    #expect(session.draft == "Who is Marie's aunt?")
+    // Asked, it gives way to what the suggestion had displaced.
+    session.takeDraft()
+    #expect(session.draft == "And her brother")
+  }
+
   @Test func aReplyWithoutToolsEndsTheQuestion() async {
     let relay = ScriptedRelay([
       [
