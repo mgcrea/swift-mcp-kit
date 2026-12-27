@@ -963,7 +963,7 @@ private struct ConsentSheet: View {
       .font(.headline)
       Text(
         localized(
-          "To answer, the assistant reads what is open in \(appName), and sends the parts it reads, with your questions, to Anthropic's Claude through our server."
+          "To answer, the assistant reads what is open in \(appName), and sends the parts it reads, with your questions, to a third-party AI provider through our server."
         ))
       Text(keeping)
       if let privacyPolicy {
@@ -985,10 +985,10 @@ private struct ConsentSheet: View {
   private var keeping: String {
     keepsPictures
       ? localized(
-        "Our server does not keep them, except pictures, which it holds for a day so the model can read them. Anthropic does not use them to train its models. Nothing is sent until you ask."
+        "Our server does not keep them, except pictures, which it holds for a day so the model can read them. Nothing is sent until you ask."
       )
       : localized(
-        "Our server does not keep them, and Anthropic does not use them to train its models. Nothing is sent until you ask."
+        "Our server does not keep them. Nothing is sent until you ask."
       )
   }
 }

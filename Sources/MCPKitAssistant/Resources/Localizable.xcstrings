@@ -451,32 +451,32 @@
         }
       }
     },
-    "Our server does not keep them, and Anthropic does not use them to train its models. Nothing is sent until you ask.": {
+    "Our server does not keep them. Nothing is sent until you ask.": {
       "extractionState": "manual",
       "generatesSymbol": false,
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Unser Server speichert sie nicht, und Anthropic verwendet sie nicht zum Trainieren seiner Modelle. Nichts wird gesendet, bevor Sie fragen."
+            "value": "Unser Server speichert sie nicht. Nichts wird gesendet, bevor Sie fragen."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nuestro servidor no los guarda, y Anthropic no los usa para entrenar sus modelos. No se envía nada hasta que preguntas."
+            "value": "Nuestro servidor no los guarda. No se envía nada hasta que preguntas."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Notre serveur ne les conserve pas, et Anthropic ne s’en sert pas pour entraîner ses modèles. Rien n’est envoyé tant que vous ne posez pas de question."
+            "value": "Notre serveur ne les conserve pas. Rien n’est envoyé tant que vous ne posez pas de question."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il nostro server non li conserva, e Anthropic non li usa per addestrare i suoi modelli. Non viene inviato nulla finché non fai una domanda."
+            "value": "Il nostro server non li conserva. Non viene inviato nulla finché non fai una domanda."
           }
         }
       }
@@ -811,32 +811,32 @@
         }
       }
     },
-    "To answer, the assistant reads what is open in %@, and sends the parts it reads, with your questions, to Anthropic's Claude through our server.": {
+    "To answer, the assistant reads what is open in %@, and sends the parts it reads, with your questions, to a third-party AI provider through our server.": {
       "extractionState": "manual",
       "generatesSymbol": false,
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Um zu antworten, liest der Assistent, was in %@ geöffnet ist, und sendet die gelesenen Teile mit Ihren Fragen über unseren Server an Claude von Anthropic."
+            "value": "Um zu antworten, liest der Assistent, was in %@ geöffnet ist, und sendet die gelesenen Teile mit Ihren Fragen über unseren Server an einen externen KI-Anbieter."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Para responder, el asistente lee lo que está abierto en %@ y envía las partes que lee, con tus preguntas, a Claude de Anthropic a través de nuestro servidor."
+            "value": "Para responder, el asistente lee lo que está abierto en %@ y envía las partes que lee, con tus preguntas, a un proveedor de IA externo a través de nuestro servidor."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pour répondre, l’assistant lit ce qui est ouvert dans %@, et envoie les parties qu’il lit, avec vos questions, au modèle Claude d’Anthropic, via notre serveur."
+            "value": "Pour répondre, l’assistant lit ce qui est ouvert dans %@, et envoie les parties qu’il lit, avec vos questions, à un fournisseur d’IA tiers via notre serveur."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Per rispondere, l’assistente legge ciò che è aperto in %@ e invia le parti che legge, con le tue domande, a Claude di Anthropic tramite il nostro server."
+            "value": "Per rispondere, l’assistente legge ciò che è aperto in %@ e invia le parti che legge, con le tue domande, a un fornitore di IA esterno tramite il nostro server."
           }
         }
       }
@@ -1171,32 +1171,32 @@
         }
       }
     },
-    "Our server does not keep them, except pictures, which it holds for a day so the model can read them. Anthropic does not use them to train its models. Nothing is sent until you ask.": {
+    "Our server does not keep them, except pictures, which it holds for a day so the model can read them. Nothing is sent until you ask.": {
       "extractionState": "manual",
       "generatesSymbol": false,
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Unser Server speichert sie nicht, außer Bildern, die er einen Tag lang aufbewahrt, damit das Modell sie lesen kann. Anthropic verwendet sie nicht zum Trainieren seiner Modelle. Nichts wird gesendet, bevor Sie fragen."
+            "value": "Unser Server speichert sie nicht, außer Bildern, die er einen Tag lang aufbewahrt, damit das Modell sie lesen kann. Nichts wird gesendet, bevor Sie fragen."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nuestro servidor no los guarda, salvo las imágenes, que conserva un día para que el modelo pueda leerlas. Anthropic no los usa para entrenar sus modelos. No se envía nada hasta que preguntas."
+            "value": "Nuestro servidor no los guarda, salvo las imágenes, que conserva un día para que el modelo pueda leerlas. No se envía nada hasta que preguntas."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Notre serveur ne les conserve pas, sauf les images, qu’il garde un jour pour que le modèle puisse les lire. Anthropic ne s’en sert pas pour entraîner ses modèles. Rien n’est envoyé tant que vous ne posez pas de question."
+            "value": "Notre serveur ne les conserve pas, sauf les images, qu’il garde un jour pour que le modèle puisse les lire. Rien n’est envoyé tant que vous ne posez pas de question."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il nostro server non li conserva, tranne le immagini, che tiene per un giorno perché il modello possa leggerle. Anthropic non li usa per addestrare i suoi modelli. Non viene inviato nulla finché non fai una domanda."
+            "value": "Il nostro server non li conserva, tranne le immagini, che tiene per un giorno perché il modello possa leggerle. Non viene inviato nulla finché non fai una domanda."
           }
         }
       }
