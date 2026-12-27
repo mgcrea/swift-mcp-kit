@@ -30,6 +30,11 @@ public struct RelayTurnRequest: Codable, Sendable, Equatable {
     self.effort = effort
     self.task = task
   }
+
+  /// The JSON sent, its keys sorted: the model's prompt cache holds only up to the first byte
+  /// that changed, and a tool call's arguments, a dictionary, would come out in another order at
+  /// each turn.
+  func body() throws -> Data { try MCPJSON.encoder.encode(self) }
 }
 
 /// A model vendor the app explicitly approves a task's turns to be sent to. The relay runs a

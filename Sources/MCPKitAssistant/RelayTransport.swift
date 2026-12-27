@@ -64,7 +64,7 @@ public struct HTTPRelayTransport: RelayTransport {
           for (field, value) in client.headers {
             urlRequest.setValue(value, forHTTPHeaderField: field)
           }
-          urlRequest.httpBody = try JSONEncoder().encode(request)
+          urlRequest.httpBody = try request.body()
           urlRequest.timeoutInterval = 300
 
           let (bytes, response) = try await session.bytes(for: urlRequest)

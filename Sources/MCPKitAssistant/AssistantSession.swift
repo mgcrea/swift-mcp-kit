@@ -939,7 +939,7 @@ public final class AssistantSession {
       app: configuration.app, system: system, tools: tools,
       messages: messages + [.object(["role": "user", "content": .array(pending)])],
       effort: currentEffort)
-    return (try? JSONEncoder().encode(request).count) ?? .max
+    return (try? request.body().count) ?? .max
   }
 
   /// Stores again each picture half a day old, so its address outlives the relay's day. One
