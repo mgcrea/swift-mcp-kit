@@ -35,7 +35,7 @@ public final class AgentGlowLayer {
   private let line = CAShapeLayer()
   private var isFading = false
 
-  private static let haloWidth: CGFloat = 7
+  static let haloWidth: CGFloat = 7
   private static let lineWidth: CGFloat = 2
   private static let sweepKey = "sweep"
   private static let opacityKey = "opacity"
@@ -69,9 +69,11 @@ public final class AgentGlowLayer {
   /// Called with every frame of the canvas, so the light stays on its items through a pan or a
   /// zoom. `path` holds the outlines in the coordinates of the canvas's layer, whose visible
   /// part is `bounds`; nil or empty puts the light out. The band goes from `accent`, the app's
-  /// own, to `second` and back.
+  /// own, to `second` and back, and stays where it is while `isResting` (`AgentGlow.Shown`): it
+  /// may wait there for hours.
   public func update(
-    _ path: CGPath?, isFading: Bool, in bounds: CGRect, accent: CGColor, second: CGColor,
+    _ path: CGPath?, isFading: Bool, isResting: Bool = false, in bounds: CGRect, accent: CGColor,
+    second: CGColor,
     contentsScale: CGFloat, reducesMotion: Bool = AgentGlowLayer.systemReducesMotion
   ) {
     CATransaction.begin()
@@ -99,7 +101,7 @@ public final class AgentGlowLayer {
     if gradient.isHidden || self.isFading && !isFading { appear() }
     if isFading, !self.isFading { fadeOut() }
     self.isFading = isFading
-    sweep(!reducesMotion)
+    sweep(!reducesMotion && !isResting)
   }
 
   private func appear() {
