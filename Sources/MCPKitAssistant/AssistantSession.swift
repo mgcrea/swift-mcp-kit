@@ -36,11 +36,18 @@ public struct AssistantConfiguration: Sendable {
   public var capabilities: Set<String>
   /// How pictures reach the model. `.inline` unless the app opts in.
   public var imageTransport: ImageTransport
+  /// What a tool's row says its call is about, beside the tool's title: the app names what the
+  /// input gives by id. Empty for a row with its title alone, nil for the kit's own line, the
+  /// input's first string argument. Asked as the tool starts and never waited for, so a slow
+  /// one reaches the row after the tool's own answer. Not asked for a call the person stopped
+  /// before it ran.
+  public var callSummary: (@Sendable (_ tool: String, _ input: JSONValue) async -> String?)?
 
   public init(
     app: String, appName: String, instructions: String, suggestions: [String] = [],
     withheldTools: Set<String> = [], maxTurns: Int = 20, maxToolResultCharacters: Int = 60_000,
-    capabilities: Set<String> = [], imageTransport: ImageTransport = .inline
+    capabilities: Set<String> = [], imageTransport: ImageTransport = .inline,
+    callSummary: (@Sendable (_ tool: String, _ input: JSONValue) async -> String?)? = nil
   ) {
     self.app = app
     self.appName = appName
@@ -51,6 +58,7 @@ public struct AssistantConfiguration: Sendable {
     self.maxToolResultCharacters = maxToolResultCharacters
     self.capabilities = capabilities
     self.imageTransport = imageTransport
+    self.callSummary = callSummary
   }
 
   /// The system prompt: the kit's words on who the assistant talks to, then the app's.
@@ -120,7 +128,8 @@ public struct AssistantToolCall: Sendable, Equatable {
   public var name: String
   /// The tool's title, or its name.
   public var title: String
-  /// One line on what the call is about: its first string argument.
+  /// One line on what the call is about: the app's (`AssistantConfiguration.callSummary`),
+  /// else its first string argument.
   public var summary: String
   public var mutates: Bool
   public var state: State
@@ -900,14 +909,33 @@ public final class AssistantSession {
       let skill =
         loadsSkill ? skillCatalog.skills.first { $0.name == input["name"]?.stringValue } : nil
       let index = items.count
+      // The app's line can take a moment: the row shows without one until then, rather than
+      // with an id that turns into a name.
+      let wordSummary = loadsSkill ? nil : configuration.callSummary
+      let summary =
+        loadsSkill
+        ? (input["reference"]?.stringValue ?? "")
+        : wordSummary == nil ? Self.summary(of: input) : ""
       items.append(
         AssistantItem(
           .tool(
             AssistantToolCall(
-              name: name, title: skill?.title ?? tool?.title ?? name,
-              summary: loadsSkill
-                ? (input["reference"]?.stringValue ?? "") : Self.summary(of: input),
+              name: name, title: skill?.title ?? tool?.title ?? name, summary: summary,
               mutates: tool?.mutates ?? false, state: .running, result: ""))))
+      // Beside the tool, and not waited for: naming somebody can cost the app a read as long as
+      // the tool's own, and a stop or an answer should not hang on it.
+      if let wordSummary, !Task.isCancelled {
+        let row = items[index].id
+        Task {
+          let worded = await wordSummary(name, input) ?? Self.summary(of: input)
+          // By its id: the row's place can have moved by then, and a cleared one is gone.
+          guard let index = items.firstIndex(where: { $0.id == row }),
+            case .tool(var call) = items[index].kind
+          else { return }
+          call.summary = worded
+          items[index].kind = .tool(call)
+        }
+      }
 
       let result: ToolResult
       if Task.isCancelled {

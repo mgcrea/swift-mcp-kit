@@ -255,6 +255,73 @@ struct AssistantSessionTests {
     #expect(session.items.last?.kind == .reply("Ada is p1."))
   }
 
+  @Test("The app words what a call is about, and the kit's line stands in where it does not")
+  func theAppWordsASummary() async throws {
+    var configuration = configuration
+    configuration.callSummary = { tool, input in
+      guard tool == "find_person", let name = input["name"]?.stringValue else { return nil }
+      return name.isEmpty ? "" : "\(name) Lovelace"
+    }
+    let relay = ScriptedRelay([
+      [
+        .message(
+          content: [
+            toolUse("t1", "find_person", ["name": "Ada"]),
+            toolUse("t2", "find_person", ["name": "", "tree": "x"]),
+            toolUse("t3", "nothing_known", ["name": "Ada"]),
+          ],
+          stopReason: "tool_use")
+      ],
+      [.message(content: [text("Done.")], stopReason: "end_turn")],
+    ])
+    let session = AssistantSession(configuration: configuration, transport: relay, tools: table())
+    session.send("Who is Ada?")
+    await answered(session)
+
+    func summaries() -> [String] {
+      session.items.compactMap { item in
+        if case .tool(let call) = item.kind { call.summary } else { nil }
+      }
+    }
+    // Worded beside the tools, so it may land after the answer.
+    for _ in 0..<200 where summaries().last?.isEmpty != false {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(summaries() == ["Ada Lovelace", "", "Ada"])
+  }
+
+  @Test("An answer does not wait for a call to be worded, and one cleared then stays empty")
+  func clearedWhileWordingASummary() async throws {
+    let (asked, ask) = AsyncStream<Void>.makeStream()
+    let (answer, give) = AsyncStream<Void>.makeStream()
+    var configuration = configuration
+    configuration.callSummary = { _, _ in
+      ask.yield()
+      for await _ in answer { break }
+      return "Late"
+    }
+    let relay = ScriptedRelay([
+      [.message(content: [toolUse("t1", "find_person", ["name": "x"])], stopReason: "tool_use")],
+      [.message(content: [text("Done.")], stopReason: "end_turn")],
+    ])
+    let session = AssistantSession(configuration: configuration, transport: relay, tools: table())
+    session.send("Look")
+    for await _ in asked { break }
+    await answered(session)
+    #expect(session.items.last?.kind == .reply("Done."))
+    // The row shows meanwhile, with no id in it.
+    guard case .tool(let call) = session.items[1].kind else {
+      Issue.record("No tool row")
+      return
+    }
+    #expect(call.summary.isEmpty)
+    #expect(call.state == .done)
+    session.clear()
+    give.yield()
+    try await Task.sleep(for: .milliseconds(20))
+    #expect(session.items.isEmpty)
+  }
+
   @Test func withheldAndGatedToolsAreNotOfferedAndRefused() async throws {
     let relay = ScriptedRelay([
       [
